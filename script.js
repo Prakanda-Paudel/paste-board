@@ -59,11 +59,6 @@ let isApproved = false;
 let isSignUpMode = false;
 let activeView = "home";
 let pollLoadInProgress = false;
-let activeGameId = null;
-let manuallySelectedGameId = null;
-let knownGameStatuses = new Map();
-let gameRefreshTimer = null;
-let scoreboardRefreshTimer = null;
 let refreshTimer = null;
 const renderedSnapshots = new Map();
 
@@ -147,7 +142,7 @@ function applyTheme(theme) {
   const nextTheme = activeTheme === "dark" ? "light" : "dark";
   themeToggle.setAttribute("aria-label", `Switch to ${nextTheme} mode`);
   themeToggle.title = `Switch to ${nextTheme} mode`;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeTheme === "dark" ? "#121b17" : "#f6f7f4");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeTheme === "dark" ? "#1e1c22" : "#f4f1f5");
 }
 
 const savedTheme = safeStorageGet("hub-theme");
@@ -156,6 +151,24 @@ themeToggle.addEventListener("click", () => {
   const current = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   applyTheme(current === "dark" ? "light" : "dark");
 });
+
+const revealElements = [...document.querySelectorAll("[data-reveal]")];
+if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) {
+  revealElements.forEach((element) => element.classList.add("is-visible"));
+} else {
+  document.documentElement.classList.add("motion-ready");
+  const revealObserver = new IntersectionObserver((entries, observer) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add("is-visible");
+      observer.unobserve(entry.target);
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -24px 0px" });
+  revealElements.forEach((element, index) => {
+    element.style.setProperty("--reveal-delay", `${Math.min(index * 55, 220)}ms`);
+    revealObserver.observe(element);
+  });
+}
 
 // Change sections without a page reload.
 function showView(name) {
@@ -170,7 +183,6 @@ function showView(name) {
   if (name === "ideas") loadIdeas();
   if (name === "polls") loadPolls();
   if (name === "paste" && (isAdmin || isApproved)) loadPastes();
-  if (name === "games") loadGamesView();
 }
 navTabs.forEach((tab, index) => {
   tab.addEventListener("click", () => showView(tab.dataset.view));
@@ -940,7 +952,6 @@ async function showAuthenticatedUser(user, requestedUsername = "") {
     setMessage(authStatus, "Account request received. You can use Paste after the admin approves it.");
   }
   if (isApproved || isAdmin) await loadPastes();
-  if (activeView === "games") await loadGamesView();
 }
 
 authForm.addEventListener("submit", async (event) => {
@@ -1025,7 +1036,6 @@ authLogoutButton.addEventListener("click", async () => {
   setMessage(pasteStatus, "Sign in required");
   setMessage(authStatus, "Signed out. Sign in or request an account.");
   updateAuthControls();
-  if (activeView === "games") await loadGamesView();
   authLogoutButton.disabled = false;
 });
 
@@ -1100,409 +1110,6 @@ async function initializeAuth() {
   }
 }
 
-// Tic-Tac-Toe challenges, active games and scoreboard.
-function getGameUsername(game) {
-  if (!game) return "Player";
-  return game.creator_id === currentUserId ? game.creator_username : game.opponent_username || game.creator_username;
-}
-
-async function loadGamePart(part) {
-  if (part === "challenges") await loadChallenges();
-  if (part === "my-game") await loadMyGames();
-  if (part === "scoreboard") await loadScoreboard();
-}
-
-function selectGamePart(partName) {
-  document.querySelectorAll("[data-game-part]").forEach((item) => {
-    const selected = item.dataset.gamePart === partName;
-    item.classList.toggle("is-active", selected);
-    item.setAttribute("aria-selected", String(selected));
-  });
-  document.querySelectorAll(".game-part").forEach((part) => {
-    part.hidden = part.id !== `game-${partName}`;
-  });
-}
-
-async function loadChallenges() {
-  const status = document.querySelector("#games-status");
-  if (!requireSupabase(status)) return;
-  const list = document.querySelector("#challenge-list");
-  if (!list.childElementCount) setMessage(status, "Loading challenges...");
-  const challengeButton = document.querySelector("#challenge-button");
-  const authMessage = document.querySelector("#game-auth-message");
-  const signedIn = Boolean(currentUserId);
-  challengeButton.hidden = !signedIn;
-  authMessage.textContent = signedIn ? "Create a challenge or accept someone else’s game." : "Log in to play";
-
-  const { data, error } = await supabaseClient
-    .from("ttt_games")
-    .select("id, creator_id, creator_username, opponent_id, opponent_username, status, created_at")
-    .eq("status", "open")
-    .order("created_at", { ascending: false });
-  if (error) {
-    setMessage(status, "Couldn’t load challenges. Please try again.", true);
-    if (!list.childElementCount) list.replaceChildren(emptyState("Challenges are temporarily unavailable."));
-    return;
-  }
-  if (hasChanged("challenges", [currentUserId, data])) {
-    list.replaceChildren();
-    if (!data.length) {
-      list.append(emptyState("No open challenges yet."));
-    } else {
-      data.forEach((game) => {
-        const card = document.createElement("article");
-        card.className = "challenge-card";
-        const title = document.createElement("h2");
-        title.textContent = `Challenge by ${game.creator_username}`;
-        const meta = document.createElement("p");
-        meta.className = "challenge-meta";
-        meta.textContent = `${formatDate(game.created_at)} · Waiting for X/O opponent`;
-        card.append(title, meta);
-
-        if (signedIn) {
-          const actions = document.createElement("div");
-          actions.className = "challenge-actions";
-          if (game.creator_id === currentUserId) {
-            const cancel = document.createElement("button");
-            cancel.className = "button button-quiet";
-            cancel.type = "button";
-            cancel.textContent = "Cancel";
-            cancel.addEventListener("click", async () => {
-              cancel.disabled = true;
-              const { error: cancelError } = await supabaseClient.rpc("cancel_ttt_challenge", { p_game_id: game.id });
-              if (cancelError) {
-                setMessage(status, "Couldn’t cancel that challenge.", true);
-                cancel.disabled = false;
-                return;
-              }
-              await Promise.all([loadChallenges(), loadMyGames()]);
-            });
-            actions.append(cancel);
-          } else {
-            const accept = document.createElement("button");
-            accept.className = "button button-primary";
-            accept.type = "button";
-            accept.textContent = "Accept";
-            accept.addEventListener("click", async () => {
-              accept.disabled = true;
-              const { error: acceptError } = await supabaseClient.rpc("accept_ttt_challenge", { p_game_id: game.id });
-              if (acceptError) {
-                setMessage(status, "Couldn’t accept that challenge.", true);
-                accept.disabled = false;
-                return;
-              }
-              activeGameId = game.id;
-              manuallySelectedGameId = game.id;
-              await Promise.all([loadChallenges(), loadMyGames()]);
-              selectGamePart("my-game");
-            });
-            actions.append(accept);
-          }
-          card.append(actions);
-        }
-        list.append(card);
-      });
-    }
-  }
-  setMessage(status, `${data.length} open challenge${data.length === 1 ? "" : "s"}`);
-}
-
-async function createChallenge() {
-  if (!currentUserId) return;
-  const status = document.querySelector("#games-status");
-  if (!requireSupabase(status)) return;
-  const button = document.querySelector("#challenge-button");
-  button.disabled = true;
-  setMessage(status, "Creating challenge...");
-  const { data, error } = await supabaseClient.rpc("create_ttt_challenge");
-  button.disabled = false;
-  if (error) {
-    setMessage(status, "Couldn’t create the challenge.", true);
-    return;
-  }
-  if (data) {
-    activeGameId = data;
-    manuallySelectedGameId = data;
-  }
-  await Promise.all([loadChallenges(), loadMyGames()]);
-  setMessage(status, "Challenge created. Waiting for an opponent.");
-}
-
-async function loadMyGames() {
-  const loginRequired = document.querySelector("#game-login-required");
-  const myGameContent = document.querySelector("#my-game-content");
-  const list = document.querySelector("#active-game-list");
-  const signedIn = Boolean(currentUserId);
-  loginRequired.hidden = signedIn;
-  myGameContent.hidden = !signedIn;
-  if (!signedIn) return;
-
-  const { data, error } = await supabaseClient
-    .from("ttt_games")
-    .select("id, creator_id, creator_username, opponent_id, opponent_username, board, turn, status, winner_id, result, created_at, updated_at")
-    .or(`creator_id.eq.${currentUserId},opponent_id.eq.${currentUserId}`)
-    .in("status", ["active", "open", "finished"])
-    .order("updated_at", { ascending: false });
-  if (error) {
-    setMessage(document.querySelector("#games-status"), "Couldn’t load your games.", true);
-    return;
-  }
-  list.replaceChildren();
-  const relevant = data.filter((game) => game.status !== "cancelled");
-  if (!relevant.length) {
-    list.append(emptyState("No games yet. Accept or create a challenge."));
-    document.querySelector("#ttt-live").hidden = true;
-    return;
-  }
-  relevant.forEach((game) => {
-    const card = document.createElement("article");
-    card.className = `active-game-card${activeGameId === game.id ? " is-selected" : ""}`;
-    const title = document.createElement("h2");
-    title.textContent = game.status === "open"
-      ? `${game.creator_username} vs waiting opponent`
-      : `${game.creator_username} vs ${game.opponent_username || "opponent"}`;
-    const meta = document.createElement("p");
-    meta.className = "active-game-meta";
-    meta.textContent = `${game.status} · ${game.status === "active" ? `${game.turn}'s turn` : game.result ? `Result: ${game.result}` : ""}`;
-    const actions = document.createElement("div");
-    actions.className = "active-game-actions";
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "button button-danger";
-    deleteButton.type = "button";
-    deleteButton.textContent = "Delete game";
-    deleteButton.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      await deleteGame(game, deleteButton);
-    });
-    actions.append(deleteButton);
-    card.append(title, meta, actions);
-    card.addEventListener("click", () => {
-      activeGameId = game.id;
-      manuallySelectedGameId = game.id;
-      list.querySelectorAll(".active-game-card").forEach((item) => item.classList.remove("is-selected"));
-      card.classList.add("is-selected");
-      renderGame(game);
-    });
-    list.append(card);
-  });
-
-  const selected = manuallySelectedGameId
-    ? relevant.find((game) => game.id === manuallySelectedGameId)
-    : (relevant.find((game) => game.status === "active") || relevant[0]);
-
-  if (selected) {
-    activeGameId = selected.id;
-    renderGame(selected);
-  }
-
-  const creatorTransitions = relevant.filter((game) =>
-    game.creator_id === currentUserId
-    && game.status === "active"
-    && knownGameStatuses.get(game.id) === "open"
-  );
-  knownGameStatuses = new Map(relevant.map((game) => [game.id, game.status]));
-  creatorTransitions.forEach((game) => {
-    if (manuallySelectedGameId && manuallySelectedGameId !== game.id) return;
-    activeGameId = game.id;
-    manuallySelectedGameId = game.id;
-    setMessage(document.querySelector("#games-status"), `${game.opponent_username || "Player"} accepted your challenge!`);
-    selectGamePart("my-game");
-    renderGame(game);
-  });
-}
-
-async function deleteGame(game, button) {
-  const opponent = game.opponent_username || "the waiting opponent";
-  if (!confirm(`Delete this game with ${opponent} for both players? This also removes it from the scoreboard.`)) return;
-
-  button.disabled = true;
-  const { error } = await supabaseClient.rpc("delete_ttt_game", { p_game_id: game.id });
-  if (error) {
-    setMessage(document.querySelector("#games-status"), error.message || "Couldn’t delete the game.", true);
-    button.disabled = false;
-    return;
-  }
-
-  if (activeGameId === game.id) activeGameId = null;
-  if (manuallySelectedGameId === game.id) manuallySelectedGameId = null;
-  knownGameStatuses.delete(game.id);
-  setMessage(document.querySelector("#games-status"), "Game deleted for both players.");
-  await Promise.all([loadMyGames(), loadChallenges(), loadScoreboard()]);
-}
-
-function renderGame(game) {
-  if (!game) return;
-  const live = document.querySelector("#ttt-live");
-  live.hidden = false;
-  const title = document.querySelector("#ttt-title");
-  const statusLabel = document.querySelector("#ttt-status-label");
-  const turn = document.querySelector("#ttt-turn");
-  const result = document.querySelector("#ttt-result");
-  const boardElement = document.querySelector("#ttt-board");
-  const renderedState = JSON.stringify([
-    game.id,
-    game.board,
-    game.turn,
-    game.status,
-    game.winner_id,
-    game.result,
-    currentUserId
-  ]);
-  if (boardElement.dataset.renderedState === renderedState) return;
-  boardElement.dataset.renderedState = renderedState;
-
-  title.textContent = `${game.creator_username} vs ${game.opponent_username || "waiting"}`;
-  statusLabel.textContent = game.status === "finished" ? "Finished" : game.status === "open" ? "Challenge open" : "Match active";
-
-  let myTurn = false;
-  let myMark = null;
-  if (game.creator_id === currentUserId) myMark = "X";
-  if (game.opponent_id === currentUserId) myMark = "O";
-  myTurn = game.status === "active" && game.turn === myMark;
-  turn.textContent = game.status === "active" ? (myTurn ? "Your turn" : `Waiting for ${game.turn}`) : "";
-
-  if (game.status === "finished") {
-    if (game.result === "draw") setMessage(result, "Draw");
-    else if (game.winner_id === currentUserId) setMessage(result, "You won");
-    else setMessage(result, "You lost");
-  } else if (game.status === "open") {
-    setMessage(result, "Waiting for an opponent");
-  } else {
-    setMessage(result, "");
-  }
-
-  boardElement.replaceChildren();
-  const cells = game.board.split("");
-  cells.forEach((mark, index) => {
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "ttt-cell";
-    cell.setAttribute("role", "gridcell");
-    cell.setAttribute("aria-label", `Square ${index + 1}${mark === "-" ? " empty" : ` marked ${mark}`}`);
-    cell.textContent = mark === "-" ? "" : mark;
-    cell.disabled = !myTurn || mark !== "-";
-    cell.addEventListener("click", () => playMove(game.id, index));
-    boardElement.append(cell);
-  });
-}
-
-async function playMove(gameId, cellIndex) {
-  const status = document.querySelector("#games-status");
-
-  const { data: freshGame, error: freshError } = await supabaseClient
-    .from("ttt_games")
-    .select("id, creator_id, creator_username, opponent_id, opponent_username, board, turn, status, winner_id, result, created_at, updated_at")
-    .eq("id", gameId)
-    .single();
-
-  if (freshError) {
-    console.error("Couldn’t reload game before move", freshError);
-    setMessage(status, freshError.message || "Couldn’t reload the game.", true);
-    setMessage(document.querySelector("#ttt-result"), freshError.message || "Couldn’t reload the game.", true);
-    return;
-  }
-
-  const myMark = freshGame.creator_id === currentUserId ? "X" : freshGame.opponent_id === currentUserId ? "O" : null;
-  if (freshGame.status !== "active" || freshGame.turn !== myMark || freshGame.board[cellIndex] !== "-") {
-    renderGame(freshGame);
-    const message = "That move is no longer available. The board has been refreshed.";
-    setMessage(status, message, true);
-    setMessage(document.querySelector("#ttt-result"), message, true);
-    return;
-  }
-
-  setMessage(document.querySelector("#ttt-result"), "", false);
-  const { error } = await supabaseClient.rpc("play_ttt_move", { p_game_id: gameId, p_cell: cellIndex });
-  if (error) {
-    console.error("Tic-Tac-Toe move failed", error);
-    setMessage(status, error.message || "Couldn’t make that move.", true);
-    setMessage(document.querySelector("#ttt-result"), error.message || "Couldn’t make that move.", true);
-    await loadMyGames();
-    return;
-  }
-
-  const { data: updatedGame, error: updateError } = await supabaseClient
-    .from("ttt_games")
-    .select("id, creator_id, creator_username, opponent_id, opponent_username, board, turn, status, winner_id, result, created_at, updated_at")
-    .eq("id", gameId)
-    .single();
-
-  if (updateError) {
-    console.error("Couldn’t reload updated game", updateError);
-    const message = updateError.message || "Move saved, but the board couldn’t refresh.";
-    setMessage(status, message, true);
-    setMessage(document.querySelector("#ttt-result"), message, true);
-  } else {
-    activeGameId = gameId;
-    manuallySelectedGameId = gameId;
-    renderGame(updatedGame);
-    setMessage(status, updatedGame.status === "finished" ? "Game finished." : "Move saved.");
-  }
-  await loadMyGames();
-}
-
-async function loadScoreboard() {
-  const scoreboardStatus = document.querySelector("#scoreboard-status");
-  if (!requireSupabase(scoreboardStatus)) return;
-  const body = document.querySelector("#scoreboard-body");
-  if (!body.childElementCount) setMessage(scoreboardStatus, "Loading scoreboard...");
-  const { data, error } = await supabaseClient
-    .from("ttt_scoreboard")
-    .select("username, wins, losses, draws, games, win_rate")
-    .order("wins", { ascending: false });
-  if (error) {
-    setMessage(scoreboardStatus, "Couldn’t load the scoreboard.", true);
-    return;
-  }
-  const ranked = [...data].sort((a, b) => b.wins - a.wins || b.win_rate - a.win_rate);
-  if (hasChanged("scoreboard", ranked)) {
-    body.replaceChildren();
-    ranked.forEach((row, index) => {
-      const tr = document.createElement("tr");
-      [index + 1, row.username, row.wins, row.losses, row.draws, row.games, `${Number(row.win_rate).toFixed(1)}%`].forEach((value) => {
-        const td = document.createElement("td");
-        td.textContent = String(value);
-        tr.append(td);
-      });
-      body.append(tr);
-    });
-  }
-  setMessage(scoreboardStatus, `${ranked.length} player${ranked.length === 1 ? "" : "s"}`);
-}
-
-async function loadGamesView() {
-  await Promise.all([loadChallenges(), loadMyGames(), loadScoreboard()]);
-}
-
-async function refreshActiveGame() {
-  if (document.hidden || activeView !== "games") return;
-  await Promise.all([loadChallenges(), loadMyGames()]);
-}
-
-async function refreshScoreboard() {
-  if (document.hidden || activeView !== "games") return;
-  await loadScoreboard();
-}
-
-// Attach Games sub-tabs and refresh active games every 3 seconds / scoreboard every 10 seconds.
-const challengeButton = document.querySelector("#challenge-button");
-challengeButton.addEventListener("click", createChallenge);
-const gameSubtabs = [...document.querySelectorAll("[data-game-part]")];
-gameSubtabs.forEach((tab, index) => {
-  tab.addEventListener("click", () => {
-    selectGamePart(tab.dataset.gamePart);
-    loadGamePart(tab.dataset.gamePart);
-  });
-  tab.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
-    const next = gameSubtabs[(index + (event.key === "ArrowRight" ? 1 : -1) + gameSubtabs.length) % gameSubtabs.length];
-    next.focus();
-    selectGamePart(next.dataset.gamePart);
-    loadGamePart(next.dataset.gamePart);
-  });
-});
-
 async function initializeHub() {
   await refreshPublicSections(false);
   await initializeAuth();
@@ -1511,9 +1118,6 @@ async function initializeHub() {
     refreshPublicSections(true);
     if (activeView === "paste" && (isApproved || isAdmin)) loadPastes();
   }, 10000);
-
-  gameRefreshTimer = window.setInterval(refreshActiveGame, 3000);
-  scoreboardRefreshTimer = window.setInterval(refreshScoreboard, 10000);
 }
 
 initializeHub();
