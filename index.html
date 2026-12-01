@@ -34,6 +34,10 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3Z"></path></svg>
           <span>Ideas</span>
         </button>
+        <button class="nav-tab" id="tab-topics" type="button" role="tab" aria-selected="false" aria-controls="view-topics" data-view="topics">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z"></path><path d="M8 9h8M8 13h5"></path></svg>
+          <span>Topics</span>
+        </button>
         <button class="nav-tab" id="tab-polls" type="button" role="tab" aria-selected="false" aria-controls="view-polls" data-view="polls">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"></path><rect x="5" y="10" width="3.5" height="6" rx="1"></rect><rect x="10.25" y="5" width="3.5" height="11" rx="1"></rect><rect x="15.5" y="8" width="3.5" height="8" rx="1"></rect></svg>
           <span>Polls</span>
@@ -154,18 +158,25 @@
             <span class="quick-copy"><span class="quick-number">02 · Think</span><strong>Ideas</strong><small>What’s on our minds</small></span>
             <span class="quick-arrow" aria-hidden="true">↗</span>
           </button>
+          <button class="quick-link quick-topics" type="button" data-go-view="topics" data-reveal>
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 3v-14Z"></path><path d="M8 9h8M8 13h5"></path></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">03 · Discuss</span><strong>Topics</strong><small>Start a conversation</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
           <button class="quick-link quick-polls" type="button" data-go-view="polls" data-reveal>
             <span class="quick-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"></path><rect x="5" y="10" width="3.5" height="6" rx="1"></rect><rect x="10.25" y="5" width="3.5" height="11" rx="1"></rect><rect x="15.5" y="8" width="3.5" height="8" rx="1"></rect></svg>
             </span>
-            <span class="quick-copy"><span class="quick-number">03 · Vote</span><strong>Polls</strong><small>Make a call together</small></span>
+            <span class="quick-copy"><span class="quick-number">04 · Vote</span><strong>Polls</strong><small>Make a call together</small></span>
             <span class="quick-arrow" aria-hidden="true">↗</span>
           </button>
           <button class="quick-link quick-paste" type="button" data-go-view="paste" data-reveal>
             <span class="quick-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10 4.5 13.5 8 17M16 10l3.5 3.5L16 17M13.5 8l-3 11"></path><rect x="3" y="4" width="18" height="16" rx="2.5"></rect></svg>
             </span>
-            <span class="quick-copy"><span class="quick-number">04 · Share</span><strong>Paste</strong><small>Share text and code</small></span>
+            <span class="quick-copy"><span class="quick-number">05 · Share</span><strong>Paste</strong><small>Share text and code</small></span>
             <span class="quick-arrow" aria-hidden="true">↗</span>
           </button>
         </div>
@@ -217,6 +228,47 @@
           <p class="status-message" id="idea-form-status" role="status"></p>
         </form>
         <div class="idea-list" id="idea-list" aria-live="polite"></div>
+      </section>
+
+      <section class="view" id="view-topics" role="tabpanel" aria-labelledby="tab-topics" hidden>
+        <div class="section-heading">
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 3v-14Z"></path><path d="M8 9h8M8 13h5"></path></svg>
+            </span>
+            <div><p class="eyebrow">Talk it through</p><h1>Topics</h1><p class="section-description">Start a conversation and share photos with approved Hub members.</p></div>
+          </div>
+          <p class="section-status" id="topics-status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="locked-message" id="topics-locked">
+          <span class="locked-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path><circle cx="12" cy="16" r="1"></circle></svg>
+          </span>
+          <div>
+            <strong>Members-only discussions</strong>
+            <p>Sign in with an approved account to start topics and reply.</p>
+          </div>
+          <button class="button button-quiet" type="button" data-open-account>Open account</button>
+        </div>
+        <div id="topics-content-area" hidden>
+          <form class="topic-form" id="topic-form">
+            <label for="topic-title">Topic title</label>
+            <input id="topic-title" name="title" type="text" maxlength="120" placeholder="What would you like to discuss?" required>
+            <label for="topic-content">Description</label>
+            <textarea id="topic-content" name="content" maxlength="3000" rows="4" placeholder="Add some context to start the conversation..." required></textarea>
+            <div class="topic-photo-field">
+              <label for="topic-photos">Photos <span class="optional">Optional · up to 4, 5 MB each</span></label>
+              <div class="topic-photo-dropzone" id="topic-photo-dropzone">
+                <input id="topic-photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="topic-photo-help topic-photo-status">
+                <p id="topic-photo-help">Choose JPEG, PNG, or WebP photos, or drag and drop them here. Add a description for each photo.</p>
+              </div>
+              <div class="topic-photo-previews" id="topic-photo-previews" aria-live="polite"></div>
+              <p class="status-message" id="topic-photo-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="form-actions"><p class="status-message" id="topic-form-status" role="status"></p><button class="button button-primary" id="topic-submit" type="submit">Start topic</button></div>
+          </form>
+          <div class="topic-list" id="topic-list" aria-live="polite"></div>
+        </div>
       </section>
 
       <section class="view" id="view-polls" role="tabpanel" aria-labelledby="tab-polls" hidden>

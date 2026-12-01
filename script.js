@@ -4,6 +4,14 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const ADMIN_ID = "prakanda";
 const ADMIN_EMAIL = "335849874+prakanda-paudel@users.noreply.github.com";
 const ACCOUNT_EMAIL_DOMAIN = "pasteboard.invalid";
+const TOPIC_PHOTO_BUCKET = "hub-topic-photos";
+const TOPIC_PHOTO_LIMIT = 4;
+const TOPIC_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const TOPIC_PHOTO_EXTENSIONS = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+]);
 
 const supabaseClient = window.supabase
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -46,6 +54,19 @@ const pollsStatus = document.querySelector("#polls-status");
 const pollFormStatus = document.querySelector("#poll-form-status");
 const pasteLocked = document.querySelector("#paste-locked");
 const pasteContentArea = document.querySelector("#paste-content-area");
+const topicsLocked = document.querySelector("#topics-locked");
+const topicsContentArea = document.querySelector("#topics-content-area");
+const topicForm = document.querySelector("#topic-form");
+const topicTitleInput = document.querySelector("#topic-title");
+const topicContentInput = document.querySelector("#topic-content");
+const topicPhotoInput = document.querySelector("#topic-photos");
+const topicPhotoDropzone = document.querySelector("#topic-photo-dropzone");
+const topicPhotoPreviews = document.querySelector("#topic-photo-previews");
+const topicPhotoStatus = document.querySelector("#topic-photo-status");
+const topicFormStatus = document.querySelector("#topic-form-status");
+const topicList = document.querySelector("#topic-list");
+const topicsStatus = document.querySelector("#topics-status");
+const topicSubmitButton = document.querySelector("#topic-submit");
 const pasteForm = document.querySelector("#paste-form");
 const pasteTitleInput = document.querySelector("#paste-title");
 const pasteInput = document.querySelector("#paste-input");
@@ -59,6 +80,10 @@ let isApproved = false;
 let isSignUpMode = false;
 let activeView = "home";
 let pollLoadInProgress = false;
+let topicLoadInProgress = false;
+let topicLoadRequested = false;
+let pendingTopicPhotos = [];
+let topicCardsRenderedAt = 0;
 let refreshTimer = null;
 const renderedSnapshots = new Map();
 
@@ -181,6 +206,10 @@ function showView(name) {
   });
   if (name === "projects") loadProjects();
   if (name === "ideas") loadIdeas();
+  if (name === "topics") {
+    if (isAdmin || isApproved) loadTopics();
+    else setMessage(topicsStatus, "Sign in with an approved Hub account to view topics.");
+  }
   if (name === "polls") loadPolls();
   if (name === "paste" && (isAdmin || isApproved)) loadPastes();
 }
@@ -235,6 +264,8 @@ function updateAuthControls() {
   adminTools.hidden = !isAdmin;
   pasteLocked.hidden = isAdmin || isApproved;
   pasteContentArea.hidden = !(isAdmin || isApproved);
+  topicsLocked.hidden = isAdmin || isApproved;
+  topicsContentArea.hidden = !(isAdmin || isApproved);
 }
 
 // Projects are public, newest first.
@@ -949,9 +980,12 @@ async function showAuthenticatedUser(user, requestedUsername = "") {
     setMessage(authStatus, "Account approved. You’re signed in.");
     setAccountPanelOpen(false);
   } else {
-    setMessage(authStatus, "Account request received. You can use Paste after the admin approves it.");
+    setMessage(authStatus, "Account request received. Paste and Topics will be available after approval.");
   }
-  if (isApproved || isAdmin) await loadPastes();
+  if (isApproved || isAdmin) {
+    await loadPastes();
+    if (activeView === "topics") await loadTopics();
+  }
 }
 
 authForm.addEventListener("submit", async (event) => {
@@ -1003,7 +1037,7 @@ authForm.addEventListener("submit", async (event) => {
 authModeToggle.addEventListener("click", () => {
   isSignUpMode = !isSignUpMode;
   accountPasswordInput.value = "";
-  setMessage(authStatus, isSignUpMode ? "New accounts need admin approval before Paste access." : "Sign in or request an account.");
+  setMessage(authStatus, isSignUpMode ? "New accounts need admin approval before member-only features are available." : "Sign in or request an account.");
   updateAuthControls();
 });
 
@@ -1033,6 +1067,13 @@ authLogoutButton.addEventListener("click", async () => {
   isSignUpMode = false;
   renderedSnapshots.clear();
   pasteList.replaceChildren();
+  clearPendingTopicPhotos();
+  topicForm.reset();
+  topicList.replaceChildren();
+  topicCardsRenderedAt = 0;
+  setMessage(topicsStatus, "Sign in required for member discussions.");
+  setMessage(topicFormStatus, "");
+  setMessage(topicPhotoStatus, "");
   setMessage(pasteStatus, "Sign in required");
   setMessage(authStatus, "Signed out. Sign in or request an account.");
   updateAuthControls();
@@ -1063,7 +1104,496 @@ pasteForm.addEventListener("submit", async (event) => {
   await loadPastes();
 });
 
-// Public sections work without login; Paste keeps the existing approval gate.
+function addTopicPhotoFiles(files) {
+  const errors = [];
+  let added = 0;
+  for (const file of files) {
+    if (!TOPIC_PHOTO_EXTENSIONS.has(file.type)) {
+      errors.push(`${file.name}: choose a JPEG, PNG, or WebP photo.`);
+      continue;
+    }
+    if (file.size > TOPIC_PHOTO_MAX_BYTES) {
+      errors.push(`${file.name}: photos must be 5 MB or smaller.`);
+      continue;
+    }
+    if (pendingTopicPhotos.length >= TOPIC_PHOTO_LIMIT) {
+      errors.push(`You can attach up to ${TOPIC_PHOTO_LIMIT} photos.`);
+      break;
+    }
+    pendingTopicPhotos.push({
+      id: crypto.randomUUID(),
+      file,
+      name: file.name,
+      alt: "",
+      previewUrl: URL.createObjectURL(file),
+    });
+    added += 1;
+  }
+  topicPhotoInput.value = "";
+  renderTopicPhotoPreviews();
+  setMessage(topicPhotoStatus, errors.length
+    ? errors.join(" ")
+    : `${added} photo${added === 1 ? "" : "s"} ready. Add a description to each one.`);
+  topicPhotoStatus.classList.toggle("is-error", errors.length > 0);
+}
+
+function renderTopicPhotoPreviews() {
+  topicPhotoPreviews.replaceChildren();
+  pendingTopicPhotos.forEach((photo) => {
+    const preview = document.createElement("article");
+    preview.className = "topic-photo-preview";
+    const image = document.createElement("img");
+    image.src = photo.previewUrl;
+    image.alt = photo.alt || `Preview of ${photo.name}`;
+    image.loading = "lazy";
+    const details = document.createElement("div");
+    details.className = "topic-photo-preview-details";
+    const label = document.createElement("label");
+    label.htmlFor = `topic-photo-alt-${photo.id}`;
+    label.textContent = `Description for ${photo.name}`;
+    const description = document.createElement("input");
+    description.id = `topic-photo-alt-${photo.id}`;
+    description.type = "text";
+    description.maxLength = 200;
+    description.required = true;
+    description.value = photo.alt;
+    description.placeholder = "Describe what this photo shows";
+    description.addEventListener("input", () => {
+      photo.alt = description.value;
+      image.alt = description.value.trim() || `Preview of ${photo.name}`;
+    });
+    const actions = document.createElement("div");
+    actions.className = "topic-photo-preview-actions";
+    const remove = document.createElement("button");
+    remove.className = "button button-quiet";
+    remove.type = "button";
+    remove.textContent = "Remove photo";
+    remove.addEventListener("click", () => {
+      URL.revokeObjectURL(photo.previewUrl);
+      pendingTopicPhotos = pendingTopicPhotos.filter((item) => item.id !== photo.id);
+      renderTopicPhotoPreviews();
+      setMessage(topicPhotoStatus, pendingTopicPhotos.length
+        ? `${pendingTopicPhotos.length} photo${pendingTopicPhotos.length === 1 ? "" : "s"} ready.`
+        : "No photos selected.");
+    });
+    actions.append(remove);
+    details.append(label, description, actions);
+    preview.append(image, details);
+    topicPhotoPreviews.append(preview);
+  });
+}
+
+function clearPendingTopicPhotos() {
+  pendingTopicPhotos.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
+  pendingTopicPhotos = [];
+  topicPhotoInput.value = "";
+  topicPhotoPreviews.replaceChildren();
+}
+
+topicPhotoInput.addEventListener("change", () => addTopicPhotoFiles([...topicPhotoInput.files]));
+["dragenter", "dragover"].forEach((eventName) => {
+  topicPhotoDropzone.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    topicPhotoDropzone.classList.add("is-dragging");
+  });
+});
+["dragleave", "drop"].forEach((eventName) => {
+  topicPhotoDropzone.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    topicPhotoDropzone.classList.remove("is-dragging");
+  });
+});
+topicPhotoDropzone.addEventListener("drop", (event) => {
+  addTopicPhotoFiles([...event.dataTransfer.files]);
+});
+
+async function removeTopicPhotoFiles(paths) {
+  if (!paths.length) return null;
+  try {
+    const { error } = await supabaseClient.storage.from(TOPIC_PHOTO_BUCKET).remove(paths);
+    if (error) console.error("Couldn’t remove uploaded topic photos", error);
+    return error;
+  } catch (error) {
+    console.error("Couldn’t remove uploaded topic photos", error);
+    return error;
+  }
+}
+
+topicForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!currentUserId || (!isApproved && !isAdmin)) {
+    setMessage(topicFormStatus, "Sign in with an approved Hub account to start a topic.", true);
+    return;
+  }
+  if (!requireSupabase(topicFormStatus)) return;
+  const title = topicTitleInput.value.trim();
+  const content = topicContentInput.value.trim();
+  if (!title || title.length > 120 || !content || content.length > 3000) {
+    setMessage(topicFormStatus, "Enter a topic title and description within the character limits.", true);
+    return;
+  }
+  if (pendingTopicPhotos.some((photo) => !photo.alt.trim())) {
+    setMessage(topicFormStatus, "Add a description for every attached photo.", true);
+    const missingDescription = pendingTopicPhotos.find((photo) => !photo.alt.trim());
+    document.querySelector(`#topic-photo-alt-${missingDescription.id}`)?.focus();
+    return;
+  }
+  topicSubmitButton.disabled = true;
+  setMessage(topicFormStatus, "Uploading photos and starting topic...");
+  const ownerId = currentUserId;
+  const uploadedPhotos = [];
+  try {
+    for (const photo of pendingTopicPhotos) {
+      if (currentUserId !== ownerId || (!isApproved && !isAdmin)) {
+        const cleanupError = await removeTopicPhotoFiles(uploadedPhotos.map((uploaded) => uploaded.path));
+        setMessage(topicFormStatus, cleanupError
+          ? "Your sign-in changed before the topic was created, and some temporary photos may remain."
+          : "Your sign-in changed before the topic was created. Please sign in and try again.", true);
+        return;
+      }
+      const path = `${ownerId}/${crypto.randomUUID()}.${TOPIC_PHOTO_EXTENSIONS.get(photo.file.type)}`;
+      const { error: uploadError } = await supabaseClient.storage
+        .from(TOPIC_PHOTO_BUCKET)
+        .upload(path, photo.file, { contentType: photo.file.type, upsert: false });
+      if (uploadError) {
+        const cleanupError = await removeTopicPhotoFiles(uploadedPhotos.map((uploaded) => uploaded.path));
+        setMessage(topicFormStatus, cleanupError
+          ? "A photo couldn’t be uploaded, and some temporary files may remain. Please contact an admin."
+          : "A photo couldn’t be uploaded. The topic was not created.", true);
+        console.error("Couldn’t upload topic photo", uploadError);
+        return;
+      }
+      uploadedPhotos.push({ path, name: photo.name, alt: photo.alt.trim(), type: photo.file.type });
+    }
+    if (currentUserId !== ownerId || (!isApproved && !isAdmin)) {
+      const cleanupError = await removeTopicPhotoFiles(uploadedPhotos.map((photo) => photo.path));
+      setMessage(topicFormStatus, cleanupError
+        ? "Your sign-in changed before the topic was created, and some uploaded photos may remain."
+        : "Your sign-in changed before the topic was created. Please sign in and try again.", true);
+      return;
+    }
+    const { error } = await supabaseClient.from("topics").insert({
+      title,
+      content,
+      owner_id: ownerId,
+      photos: uploadedPhotos,
+    });
+    if (error) {
+      const cleanupError = await removeTopicPhotoFiles(uploadedPhotos.map((photo) => photo.path));
+      setMessage(topicFormStatus, cleanupError
+        ? "The topic couldn’t be created, and some uploaded photos may remain. Please contact an admin."
+        : "The topic couldn’t be created. Please try again.", true);
+      console.error("Couldn’t create topic", error);
+      return;
+    }
+    topicForm.reset();
+    clearPendingTopicPhotos();
+    setMessage(topicPhotoStatus, "");
+    setMessage(topicFormStatus, "Topic started.");
+    renderedSnapshots.delete("topics");
+    await loadTopics();
+  } catch (error) {
+    const cleanupError = await removeTopicPhotoFiles(uploadedPhotos.map((photo) => photo.path));
+    console.error("Couldn’t create topic", error);
+    setMessage(topicFormStatus, cleanupError
+      ? "The topic couldn’t be created, and some uploaded photos may remain. Please contact an admin."
+      : "The topic couldn’t be created. Please try again.", true);
+  } finally {
+    topicSubmitButton.disabled = false;
+  }
+});
+
+async function loadTopics() {
+  if (!currentUserId || (!isApproved && !isAdmin)) return;
+  if (topicLoadInProgress) {
+    topicLoadRequested = true;
+    return;
+  }
+  if (!requireSupabase(topicsStatus)) return;
+  topicLoadInProgress = true;
+  const requestUserId = currentUserId;
+  if (!topicList.childElementCount) setMessage(topicsStatus, "Loading topics...");
+  try {
+    const { data, error } = await supabaseClient.from("topics")
+      .select("id, title, content, owner_id, photos, created_at")
+      .order("created_at", { ascending: false });
+    if (currentUserId !== requestUserId || (!isApproved && !isAdmin)) return;
+    if (error) {
+      const setupMissing = ["42P01", "PGRST205"].includes(error.code)
+        || /(?:relation|table).*topics.*(?:does not exist|not found)|could not find the table.*topics/i.test(error.message || "");
+      setMessage(topicsStatus, setupMissing
+        ? "Topics aren’t set up yet. Run the updated supabase.sql in Supabase, then refresh."
+        : "Couldn’t load topics. Please try again.", true);
+      topicList.replaceChildren(emptyState(setupMissing ? "Topics are not configured on the database yet." : "Topics are temporarily unavailable."));
+      console.error("Couldn’t load topics", error);
+      return;
+    }
+
+    const topics = data || [];
+    let comments = [];
+    let commentsError = null;
+    if (topics.length) {
+      const result = await supabaseClient.from("topic_comments")
+        .select("id, topic_id, content, owner_id, created_at")
+        .in("topic_id", topics.map((topic) => topic.id))
+        .order("created_at", { ascending: true });
+      comments = result.data || [];
+      commentsError = result.error;
+      if (commentsError) console.error("Couldn’t load topic comments", commentsError);
+    }
+    if (currentUserId !== requestUserId || (!isApproved && !isAdmin)) return;
+    const commentsByTopic = new Map();
+    comments.forEach((comment) => {
+      const list = commentsByTopic.get(String(comment.topic_id)) || [];
+      list.push(comment);
+      commentsByTopic.set(String(comment.topic_id), list);
+    });
+    const photosNeedRefresh = Date.now() - topicCardsRenderedAt > 50 * 60 * 1000;
+    if (hasChanged("topics", [currentUserId, isAdmin, topics, comments, Boolean(commentsError)]) || photosNeedRefresh) {
+      const cards = await Promise.all(topics.map((topic) => createTopicCard(topic, commentsByTopic.get(String(topic.id)) || [])));
+      topicList.replaceChildren(...(cards.length ? cards : [emptyState("No topics yet. Start the first conversation.")]));
+      topicCardsRenderedAt = Date.now();
+    }
+    setMessage(topicsStatus, commentsError
+      ? `${topics.length} topic${topics.length === 1 ? "" : "s"} loaded, but comments couldn’t be loaded.`
+      : `${topics.length} topic${topics.length === 1 ? "" : "s"}`, Boolean(commentsError));
+  } catch (error) {
+    console.error("Couldn’t load topics", error);
+    setMessage(topicsStatus, "Couldn’t load topics. Please check your connection and try again.", true);
+  } finally {
+    topicLoadInProgress = false;
+    if (topicLoadRequested) {
+      topicLoadRequested = false;
+      loadTopics();
+    }
+  }
+}
+
+async function createTopicCard(topic, comments) {
+  const card = document.createElement("article");
+  card.className = "topic-card";
+  const header = document.createElement("div");
+  header.className = "topic-card-header";
+  const details = document.createElement("div");
+  const title = document.createElement("h2");
+  title.textContent = topic.title;
+  const meta = document.createElement("div");
+  meta.className = "topic-card-meta";
+  const author = document.createElement("span");
+  author.textContent = topic.owner_id === currentUserId ? "You" : "Hub member";
+  const time = document.createElement("time");
+  time.dateTime = topic.created_at;
+  time.textContent = formatDate(topic.created_at);
+  meta.append(author, time);
+  details.append(title, meta);
+  header.append(details);
+  if (isAdmin || topic.owner_id === currentUserId) {
+    const remove = document.createElement("button");
+    remove.className = "button button-quiet";
+    remove.type = "button";
+    remove.textContent = "Delete topic";
+    remove.addEventListener("click", () => deleteTopic(topic));
+    header.append(remove);
+  }
+  const content = document.createElement("p");
+  content.className = "topic-content";
+  content.textContent = topic.content;
+  card.append(header, content);
+
+  const photos = Array.isArray(topic.photos) ? topic.photos : [];
+  if (photos.length) {
+    const grid = document.createElement("div");
+    grid.className = "topic-photo-grid";
+    for (const photo of photos) {
+      const figure = await createTopicPhoto(photo, topic.owner_id);
+      if (figure) grid.append(figure);
+    }
+    if (grid.childElementCount) card.append(grid);
+  }
+
+  const discussion = document.createElement("section");
+  discussion.className = "topic-discussion";
+  const heading = document.createElement("h3");
+  heading.textContent = `Discussion${comments.length ? ` · ${comments.length}` : ""}`;
+  const commentList = document.createElement("div");
+  commentList.className = "topic-comments";
+  if (comments.length) comments.forEach((comment) => commentList.append(createTopicComment(comment)));
+  discussion.append(heading, commentList);
+  discussion.append(createTopicCommentForm(topic));
+  card.append(discussion);
+  return card;
+}
+
+async function createTopicPhoto(photo, ownerId) {
+  if (!photo || typeof photo.path !== "string" || !photo.path.startsWith(`${ownerId}/`) || !TOPIC_PHOTO_EXTENSIONS.has(photo.type)) {
+    return null;
+  }
+  const fileName = typeof photo.name === "string" ? photo.name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 100) : "hub-photo";
+  const [previewResult, downloadResult] = await Promise.all([
+    supabaseClient.storage.from(TOPIC_PHOTO_BUCKET).createSignedUrl(photo.path, 3600),
+    supabaseClient.storage.from(TOPIC_PHOTO_BUCKET).createSignedUrl(photo.path, 3600, { download: fileName || true }),
+  ]);
+  if (previewResult.error || downloadResult.error) {
+    console.error("Couldn’t create signed topic photo URLs", previewResult.error || downloadResult.error);
+    const unavailable = document.createElement("p");
+    unavailable.className = "empty-state";
+    unavailable.textContent = "A photo preview is temporarily unavailable.";
+    const figure = document.createElement("figure");
+    figure.className = "topic-photo";
+    figure.append(unavailable);
+    return figure;
+  }
+  const figure = document.createElement("figure");
+  figure.className = "topic-photo";
+  const image = document.createElement("img");
+  image.src = previewResult.data.signedUrl;
+  image.alt = typeof photo.alt === "string" ? photo.alt : "Photo attached to topic";
+  image.loading = "lazy";
+  image.decoding = "async";
+  const caption = document.createElement("figcaption");
+  caption.textContent = image.alt;
+  const actions = document.createElement("div");
+  actions.className = "topic-photo-actions";
+  const download = document.createElement("a");
+  download.className = "button button-quiet";
+  download.href = downloadResult.data.signedUrl;
+  download.download = fileName || "hub-photo";
+  download.textContent = "Download photo";
+  actions.append(download);
+  figure.append(image, caption, actions);
+  return figure;
+}
+
+function createTopicComment(comment) {
+  const item = document.createElement("article");
+  item.className = "topic-comment";
+  const header = document.createElement("div");
+  header.className = "topic-comment-header";
+  const author = document.createElement("strong");
+  author.className = "topic-comment-meta";
+  author.textContent = comment.owner_id === currentUserId ? "You" : "Hub member";
+  const time = document.createElement("time");
+  time.className = "topic-comment-meta";
+  time.dateTime = comment.created_at;
+  time.textContent = formatDate(comment.created_at);
+  header.append(author, time);
+  if (isAdmin || comment.owner_id === currentUserId) {
+    const remove = document.createElement("button");
+    remove.className = "button button-quiet";
+    remove.type = "button";
+    remove.textContent = "Delete";
+    remove.setAttribute("aria-label", "Delete this reply");
+    remove.addEventListener("click", () => deleteTopicComment(comment));
+    header.append(remove);
+  }
+  const content = document.createElement("p");
+  content.className = "topic-comment-content";
+  content.textContent = comment.content;
+  item.append(header, content);
+  return item;
+}
+
+function createTopicCommentForm(topic) {
+  const form = document.createElement("form");
+  form.className = "topic-comment-form";
+  const label = document.createElement("label");
+  label.textContent = "Add a reply";
+  const textarea = document.createElement("textarea");
+  textarea.maxLength = 1000;
+  textarea.rows = 2;
+  textarea.required = true;
+  textarea.placeholder = "Write a reply...";
+  label.htmlFor = `topic-reply-${topic.id}`;
+  textarea.id = label.htmlFor;
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  const status = document.createElement("p");
+  status.className = "status-message";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  const submit = document.createElement("button");
+  submit.className = "button button-quiet";
+  submit.type = "submit";
+  submit.textContent = "Reply";
+  actions.append(status, submit);
+  form.append(label, textarea, actions);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const content = textarea.value.trim();
+    if (!content || content.length > 1000) {
+      setMessage(status, "Write a reply within 1,000 characters.", true);
+      return;
+    }
+    submit.disabled = true;
+    setMessage(status, "Sending reply...");
+    try {
+      const { error } = await supabaseClient.from("topic_comments").insert({
+        topic_id: topic.id,
+        content,
+        owner_id: currentUserId,
+      });
+      if (error) {
+        console.error("Couldn’t add topic reply", error);
+        setMessage(status, "Couldn’t add your reply. Please try again.", true);
+        return;
+      }
+      form.reset();
+      renderedSnapshots.delete("topics");
+      await loadTopics();
+      setMessage(topicsStatus, "Reply added.");
+    } catch (error) {
+      console.error("Couldn’t add topic reply", error);
+      setMessage(status, "Couldn’t add your reply. Please check your connection and try again.", true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return form;
+}
+
+async function deleteTopic(topic) {
+  if ((!isAdmin && topic.owner_id !== currentUserId) || !window.confirm("Delete this topic and its replies?")) return;
+  try {
+    const { data, error } = await supabaseClient.from("topics").delete().eq("id", topic.id).select("id");
+    if (error || !data?.length) {
+      console.error("Couldn’t delete topic", error);
+      setMessage(topicsStatus, "Couldn’t delete this topic. Please try again.", true);
+      return;
+    }
+    const paths = (Array.isArray(topic.photos) ? topic.photos : [])
+      .filter((photo) => photo && typeof photo.path === "string" && photo.path.startsWith(`${topic.owner_id}/`))
+      .map((photo) => photo.path);
+    const cleanupError = await removeTopicPhotoFiles(paths);
+    renderedSnapshots.delete("topics");
+    await loadTopics();
+    if (cleanupError) {
+      setMessage(topicsStatus, "Topic deleted, but some photos could not be removed from storage.", true);
+    }
+  } catch (error) {
+    console.error("Couldn’t delete topic", error);
+    setMessage(topicsStatus, "Couldn’t delete this topic. Please check your connection and try again.", true);
+  }
+}
+
+async function deleteTopicComment(comment) {
+  if ((!isAdmin && comment.owner_id !== currentUserId) || !window.confirm("Delete this reply?")) return;
+  try {
+    const { data, error } = await supabaseClient.from("topic_comments")
+      .delete().eq("id", comment.id).select("id");
+    if (error || !data?.length) {
+      console.error("Couldn’t delete topic reply", error);
+      setMessage(topicsStatus, "Couldn’t delete this reply. Please try again.", true);
+      return;
+    }
+    renderedSnapshots.delete("topics");
+    await loadTopics();
+  } catch (error) {
+    console.error("Couldn’t delete topic reply", error);
+    setMessage(topicsStatus, "Couldn’t delete this reply. Please check your connection and try again.", true);
+  }
+}
+
+// Public sections work without login; Paste and Topics require approved membership.
 async function refreshPublicSections(onlyActive = false) {
   if (!supabaseClient) return;
   if (onlyActive) {
@@ -1117,6 +1647,7 @@ async function initializeHub() {
     if (document.hidden) return;
     refreshPublicSections(true);
     if (activeView === "paste" && (isApproved || isAdmin)) loadPastes();
+    if (activeView === "topics" && (isApproved || isAdmin)) loadTopics();
   }, 10000);
 }
 
