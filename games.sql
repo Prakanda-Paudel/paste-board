@@ -24,6 +24,7 @@ alter table public.ttt_games enable row level security;
 revoke insert, update, delete on table public.ttt_games from public, anon, authenticated;
 grant select on table public.ttt_games to anon, authenticated;
 
+drop policy if exists "Anyone can read Tic-Tac-Toe games" on public.ttt_games;
 create policy "Anyone can read Tic-Tac-Toe games"
   on public.ttt_games for select
   to anon, authenticated
@@ -34,7 +35,7 @@ create or replace function public.create_ttt_challenge()
 returns bigint
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   game_id bigint;
@@ -103,7 +104,7 @@ create or replace function public.accept_ttt_challenge(p_game_id bigint)
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   game_row public.ttt_games%rowtype;
@@ -163,7 +164,7 @@ create or replace function public.cancel_ttt_challenge(p_game_id bigint)
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   game_row public.ttt_games%rowtype;
@@ -199,13 +200,12 @@ create or replace function public.play_ttt_move(p_game_id bigint, p_cell integer
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   game_row public.ttt_games%rowtype;
   player_mark text;
   next_turn text;
-  board_chars text[];
   new_board text;
   winning_lines integer[][] := array[
     array[1,2,3], array[4,5,6], array[7,8,9],
@@ -215,7 +215,6 @@ declare
   line integer[];
   winner_mark text;
   line_result text;
-  i integer;
 begin
   if auth.uid() is null then
     raise exception 'login required';
@@ -252,9 +251,7 @@ begin
     raise exception 'cell is occupied';
   end if;
 
-  board_chars := regexp_split_to_array(game_row.board, '');
-  board_chars[p_cell + 1] := player_mark;
-  new_board := array_to_string(board_chars, '');
+  new_board := overlay(game_row.board placing player_mark from p_cell + 1 for 1);
 
   winner_mark := null;
   foreach line in array winning_lines loop
@@ -300,8 +297,33 @@ $$;
 revoke all on function public.play_ttt_move(bigint, integer) from public;
 grant execute on function public.play_ttt_move(bigint, integer) to authenticated;
 
+create or replace function public.delete_ttt_game(p_game_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'login required';
+  end if;
+
+  delete from public.ttt_games
+  where id = p_game_id
+    and (creator_id = auth.uid() or opponent_id = auth.uid());
+
+  if not found then
+    raise exception 'game not found or you are not a player';
+  end if;
+end;
+$$;
+
+revoke all on function public.delete_ttt_game(bigint) from public;
+grant execute on function public.delete_ttt_game(bigint) to authenticated;
+
 -- Public, username-only leaderboard. No user ids or emails are selected.
-create or replace view public.ttt_scoreboard as
+create or replace view public.ttt_scoreboard
+with (security_invoker = true) as
 with finished_games as (
   select
     creator_username as username,

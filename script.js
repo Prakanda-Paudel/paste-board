@@ -5,7 +5,9 @@ const ADMIN_ID = "prakanda";
 const ADMIN_EMAIL = "335849874+prakanda-paudel@users.noreply.github.com";
 const ACCOUNT_EMAIL_DOMAIN = "pasteboard.invalid";
 
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
 const themeToggle = document.querySelector("#theme-toggle");
 const accountToggle = document.querySelector("#account-toggle");
 const accountPanel = document.querySelector("#account-panel");
@@ -62,6 +64,21 @@ let manuallySelectedGameId = null;
 let knownGameStatuses = new Map();
 let gameRefreshTimer = null;
 let scoreboardRefreshTimer = null;
+let refreshTimer = null;
+const renderedSnapshots = new Map();
+
+function hasChanged(key, value) {
+  const serialized = JSON.stringify(value);
+  if (renderedSnapshots.get(key) === serialized) return false;
+  renderedSnapshots.set(key, serialized);
+  return true;
+}
+
+function requireSupabase(statusElement, message = "Service unavailable. Check your connection and refresh.") {
+  if (supabaseClient) return true;
+  setMessage(statusElement, message, true);
+  return false;
+}
 
 // Show all content as text, never as parsed markup.
 function setMessage(element, message, isError = false) {
@@ -92,22 +109,48 @@ function safeWebUrl(value) {
   }
 }
 
+function safeStorageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeStorageRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage may be disabled or unavailable in privacy modes.
+  }
+}
+
 // Respect the system appearance until the visitor chooses a saved override.
 function applyTheme(theme) {
   if (theme === "light" || theme === "dark") {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("hub-theme", theme);
+    safeStorageSet("hub-theme", theme);
   } else {
     delete document.documentElement.dataset.theme;
-    localStorage.removeItem("hub-theme");
+    safeStorageRemove("hub-theme");
   }
   const activeTheme = theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const nextTheme = activeTheme === "dark" ? "light" : "dark";
   themeToggle.setAttribute("aria-label", `Switch to ${nextTheme} mode`);
   themeToggle.title = `Switch to ${nextTheme} mode`;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeTheme === "dark" ? "#121b17" : "#f6f7f4");
 }
 
-const savedTheme = localStorage.getItem("hub-theme");
+const savedTheme = safeStorageGet("hub-theme");
 applyTheme(savedTheme === "light" || savedTheme === "dark" ? savedTheme : null);
 themeToggle.addEventListener("click", () => {
   const current = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -129,7 +172,16 @@ function showView(name) {
   if (name === "paste" && (isAdmin || isApproved)) loadPastes();
   if (name === "games") loadGamesView();
 }
-navTabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
+navTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => showView(tab.dataset.view));
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const next = navTabs[(index + (event.key === "ArrowRight" ? 1 : -1) + navTabs.length) % navTabs.length];
+    next.focus();
+    showView(next.dataset.view);
+  });
+});
 document.querySelectorAll("[data-go-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.goView)));
 document.querySelector("[data-home-link]").addEventListener("click", (event) => {
   event.preventDefault();
@@ -175,7 +227,8 @@ function updateAuthControls() {
 
 // Projects are public, newest first.
 async function loadProjects() {
-  setMessage(projectStatus, "Loading projects...");
+  if (!requireSupabase(projectStatus)) return;
+  if (!projectList.childElementCount) setMessage(projectStatus, "Loading projects...");
   const { data, error } = await supabaseClient.from("projects")
     .select("id, title, description, status, tags, link, created_at")
     .order("created_at", { ascending: false });
@@ -184,9 +237,11 @@ async function loadProjects() {
     if (!projectList.childElementCount) projectList.replaceChildren(emptyState("Projects are temporarily unavailable."));
     return;
   }
-  projectList.replaceChildren();
-  if (!data.length) projectList.append(emptyState("No projects yet. Add the first one."));
-  data.forEach((project) => projectList.append(projectCard(project)));
+  if (hasChanged("projects", [isAdmin, data])) {
+    projectList.replaceChildren();
+    if (!data.length) projectList.append(emptyState("No projects yet. Add the first one."));
+    data.forEach((project) => projectList.append(projectCard(project)));
+  }
   setMessage(projectStatus, `${data.length} project${data.length === 1 ? "" : "s"}`);
 }
 
@@ -250,12 +305,17 @@ function projectCard(project) {
 
 projectForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!requireSupabase(projectFormStatus)) return;
   const title = document.querySelector("#project-title").value.trim();
   const description = document.querySelector("#project-description").value.trim();
   const status = document.querySelector("#project-status").value;
   const tags = document.querySelector("#project-tags").value.split(",").map((tag) => tag.trim().slice(0, 24)).filter(Boolean).slice(0, 8);
   const rawLink = document.querySelector("#project-link").value.trim();
   const link = safeWebUrl(rawLink);
+  if (!title || !description || title.length > 120 || description.length > 500) {
+    setMessage(projectFormStatus, "Enter a title and description within the character limits.", true);
+    return;
+  }
   if (rawLink && !link) {
     setMessage(projectFormStatus, "Use a valid http or https link.", true);
     return;
@@ -276,52 +336,59 @@ projectForm.addEventListener("submit", async (event) => {
 
 // Ideas are public and each post is limited to 500 characters.
 async function loadIdeas() {
-  setMessage(ideasStatus, "Loading ideas...");
+  if (!requireSupabase(ideasStatus)) return;
+  if (!ideaList.childElementCount) setMessage(ideasStatus, "Loading ideas...");
   const { data, error } = await supabaseClient.from("ideas").select("id, content, created_at").order("created_at", { ascending: false });
   if (error) {
     setMessage(ideasStatus, "Couldn’t load ideas. Try refreshing.", true);
     if (!ideaList.childElementCount) ideaList.replaceChildren(emptyState("Ideas are temporarily unavailable."));
     return;
   }
-  ideaList.replaceChildren();
-  if (!data.length) ideaList.append(emptyState("No ideas yet. Be the first to share one."));
-  data.forEach((idea) => {
-    const card = document.createElement("article");
-    card.className = "idea-card";
-    const text = document.createElement("p");
-    text.textContent = idea.content;
-    const time = document.createElement("time");
-    time.dateTime = idea.created_at;
-    time.textContent = formatDate(idea.created_at);
-    card.append(text, time);
-    if (isAdmin) {
-      const remove = document.createElement("button");
-      remove.className = "delete-button";
-      remove.type = "button";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", async () => {
-        if (!confirm("Delete this idea?")) return;
-        remove.disabled = true;
-        const { error } = await supabaseClient.rpc("delete_hub_idea", { idea_id: idea.id });
-        if (error) {
-          setMessage(ideasStatus, "Couldn’t delete that idea.", true);
-          remove.disabled = false;
-          return;
-        }
-        await loadIdeas();
-      });
-      card.append(remove);
-    }
-    ideaList.append(card);
-  });
+  if (hasChanged("ideas", [isAdmin, data])) {
+    ideaList.replaceChildren();
+    if (!data.length) ideaList.append(emptyState("No ideas yet. Be the first to share one."));
+    data.forEach((idea) => {
+      const card = document.createElement("article");
+      card.className = "idea-card";
+      const text = document.createElement("p");
+      text.textContent = idea.content;
+      const time = document.createElement("time");
+      time.dateTime = idea.created_at;
+      time.textContent = formatDate(idea.created_at);
+      card.append(text, time);
+      if (isAdmin) {
+        const remove = document.createElement("button");
+        remove.className = "delete-button";
+        remove.type = "button";
+        remove.textContent = "Delete";
+        remove.addEventListener("click", async () => {
+          if (!confirm("Delete this idea?")) return;
+          remove.disabled = true;
+          const { error } = await supabaseClient.rpc("delete_hub_idea", { idea_id: idea.id });
+          if (error) {
+            setMessage(ideasStatus, "Couldn’t delete that idea.", true);
+            remove.disabled = false;
+            return;
+          }
+          await loadIdeas();
+        });
+        card.append(remove);
+      }
+      ideaList.append(card);
+    });
+  }
   setMessage(ideasStatus, `${data.length} idea${data.length === 1 ? "" : "s"}`);
 }
 
 ideaTextInput.addEventListener("input", () => { ideaCount.textContent = `${ideaTextInput.value.length} / 500`; });
 ideaForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!requireSupabase(ideaFormStatus)) return;
   const content = ideaTextInput.value.trim();
-  if (!content || content.length > 500) return;
+  if (!content || content.length > 500) {
+    setMessage(ideaFormStatus, "Enter an idea between 1 and 500 characters.", true);
+    return;
+  }
   const submit = ideaForm.querySelector("button[type='submit']");
   submit.disabled = true;
   setMessage(ideaFormStatus, "Posting idea...");
@@ -376,15 +443,27 @@ addOptionButton.addEventListener("click", () => { if (pollOptionInputs.children.
 
 // Refresh poll questions, choices, and vote totals every ten seconds.
 async function loadPolls() {
+  if (!requireSupabase(pollsStatus)) return;
   if (pollLoadInProgress) return;
   pollLoadInProgress = true;
-  setMessage(pollsStatus, "Loading polls...");
-  const [polls, options, votes] = await Promise.all([
-    supabaseClient.from("polls").select("id, question, created_at").order("created_at", { ascending: false }),
-    supabaseClient.from("poll_options").select("id, poll_id, text, position").order("position", { ascending: true }),
-    supabaseClient.from("votes").select("id, option_id")
-  ]);
-  pollLoadInProgress = false;
+  if (!pollList.childElementCount) setMessage(pollsStatus, "Loading polls...");
+  let polls;
+  let options;
+  let votes;
+  try {
+    [polls, options, votes] = await Promise.all([
+      supabaseClient.from("polls").select("id, question, created_at").order("created_at", { ascending: false }),
+      supabaseClient.from("poll_options").select("id, poll_id, text, position").order("position", { ascending: true }),
+      supabaseClient.from("votes").select("id, option_id")
+    ]);
+  } catch (error) {
+    console.error("Couldn’t load polls", error);
+    setMessage(pollsStatus, "Couldn’t load polls. Please refresh the page.", true);
+    if (!pollList.childElementCount) pollList.replaceChildren(emptyState("Polls are temporarily unavailable."));
+    return;
+  } finally {
+    pollLoadInProgress = false;
+  }
   if (polls.error || options.error || votes.error) {
     setMessage(pollsStatus, "Couldn’t load polls. Please refresh the page.", true);
     if (!pollList.childElementCount) pollList.replaceChildren(emptyState("Polls are temporarily unavailable."));
@@ -397,14 +476,17 @@ async function loadPolls() {
   });
   const counts = new Map();
   votes.data.forEach((vote) => counts.set(vote.option_id, (counts.get(vote.option_id) || 0) + 1));
-  pollList.replaceChildren();
-  if (!polls.data.length) pollList.append(emptyState("No polls yet. Create the first one."));
-  else {
-    polls.data.forEach((poll) => {
-      const pollOptions = optionsByPoll.get(poll.id) || [];
-      if (pollOptions.length) pollList.append(createPollCard(poll, pollOptions, counts));
-    });
-    if (!pollList.childElementCount) pollList.append(emptyState("No polls yet. Create the first one."));
+  const savedVotes = polls.data.map((poll) => [poll.id, safeStorageGet(`hub-vote-${poll.id}`)]);
+  if (hasChanged("polls", [isAdmin, polls.data, options.data, [...counts.entries()], savedVotes])) {
+    pollList.replaceChildren();
+    if (!polls.data.length) pollList.append(emptyState("No polls yet. Create the first one."));
+    else {
+      polls.data.forEach((poll) => {
+        const pollOptions = optionsByPoll.get(poll.id) || [];
+        if (pollOptions.length) pollList.append(createPollCard(poll, pollOptions, counts));
+      });
+      if (!pollList.childElementCount) pollList.append(emptyState("No polls yet. Create the first one."));
+    }
   }
   setMessage(pollsStatus, `${polls.data.length} poll${polls.data.length === 1 ? "" : "s"} · updates every 10 seconds`);
 }
@@ -441,7 +523,7 @@ function createPollCard(poll, options, counts) {
   const choiceList = document.createElement("div");
   choiceList.className = "poll-options";
   const totalVotes = options.reduce((total, option) => total + (counts.get(option.id) || 0), 0);
-  const savedVote = localStorage.getItem(`hub-vote-${poll.id}`);
+  const savedVote = safeStorageGet(`hub-vote-${poll.id}`);
   options.forEach((option) => {
     const count = counts.get(option.id) || 0;
     const percentage = totalVotes ? Math.round(count / totalVotes * 100) : 0;
@@ -485,23 +567,31 @@ function createPollCard(poll, options, counts) {
 
 async function submitVote(pollId, optionId) {
   const key = `hub-vote-${pollId}`;
-  if (localStorage.getItem(key)) return;
+  if (safeStorageGet(key)) return;
   setMessage(pollsStatus, "Saving your vote...");
   const { error } = await supabaseClient.from("votes").insert({ option_id: optionId });
   if (error) {
     setMessage(pollsStatus, "Couldn’t save your vote. Please try again.", true);
     return;
   }
-  localStorage.setItem(key, String(optionId));
+  if (!safeStorageSet(key, String(optionId))) {
+    setMessage(pollsStatus, "Your vote was saved, but this browser could not remember it.", true);
+  }
   await loadPolls();
 }
 
 pollForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!requireSupabase(pollFormStatus)) return;
   const question = pollQuestionInput.value.trim();
   const options = [...pollOptionInputs.querySelectorAll("input[name='option']")].map((input) => input.value.trim()).filter(Boolean);
+  const uniqueOptions = new Set(options.map((option) => option.toLowerCase()));
   if (!question || question.length > 200 || options.length < 2 || options.length > 6 || options.some((option) => option.length > 100)) {
     setMessage(pollFormStatus, "Add a question and 2–6 options (100 characters max each).", true);
+    return;
+  }
+  if (uniqueOptions.size !== options.length) {
+    setMessage(pollFormStatus, "Each poll option must be unique.", true);
     return;
   }
   const submit = pollForm.querySelector("button[type='submit']");
@@ -517,7 +607,8 @@ pollForm.addEventListener("submit", async (event) => {
   const { error: optionError } = await supabaseClient.from("poll_options").insert(rows);
   submit.disabled = false;
   if (optionError) {
-    setMessage(pollFormStatus, "The poll exists, but its options could not be saved. Please contact the Hub admin.", true);
+    await supabaseClient.rpc("delete_hub_poll", { poll_id: poll.id });
+    setMessage(pollFormStatus, "Couldn’t save all poll options. The unfinished poll was removed.", true);
     return;
   }
   pollForm.reset();
@@ -531,7 +622,8 @@ pollForm.addEventListener("submit", async (event) => {
 // Pastes stay private to approved members/admins, using the existing table and policies.
 async function loadPastes() {
   if (!currentUserId || (!isApproved && !isAdmin)) return;
-  setMessage(pasteStatus, "Loading pastes...");
+  if (!requireSupabase(pasteStatus)) return;
+  if (!pasteList.childElementCount) setMessage(pasteStatus, "Loading pastes...");
   const { data, error } = await supabaseClient.from("pastes").select("id, title, content, created_at, owner_id").order("created_at", { ascending: false });
   if (error) {
     setMessage(pasteStatus, "Couldn’t load pastes. Please try again.", true);
@@ -570,13 +662,15 @@ async function loadPastes() {
       });
     }
   }
-  pasteList.replaceChildren();
-  if (!data.length) pasteList.append(emptyState("No pastes yet. Share the first one."));
-  data.forEach((paste) => {
-    const authorName = authorNames.get(paste.owner_id)
-      || (paste.owner_id === currentUserId ? accountUsernameInput.value || ADMIN_ID : "Hub member");
-    pasteList.append(createPasteCard(paste, authorName, reactionSummaries.get(String(paste.id)), Boolean(reactionError)));
-  });
+  if (hasChanged("pastes", [currentUserId, isAdmin, data, [...authorNames.entries()], [...reactionSummaries.entries()], Boolean(reactionError)])) {
+    pasteList.replaceChildren();
+    if (!data.length) pasteList.append(emptyState("No pastes yet. Share the first one."));
+    data.forEach((paste) => {
+      const authorName = authorNames.get(paste.owner_id)
+        || (paste.owner_id === currentUserId ? (isAdmin ? ADMIN_ID : accountUsernameInput.value || "You") : "Hub member");
+      pasteList.append(createPasteCard(paste, authorName, reactionSummaries.get(String(paste.id)), Boolean(reactionError)));
+    });
+  }
   const loadError = authorsError ? "writer names" : reactionError ? "reactions" : null;
   setMessage(pasteStatus, loadError
     ? `Pastes loaded, but ${loadError} couldn’t be loaded.`
@@ -614,7 +708,21 @@ function createPasteCard(paste, authorName, reactionSummary, reactionError) {
   copy.textContent = "Copy";
   copy.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(paste.content);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(paste.content);
+      } else {
+        const temporary = document.createElement("textarea");
+        temporary.value = paste.content;
+        temporary.style.position = "fixed";
+        temporary.style.opacity = "0";
+        document.body.append(temporary);
+        try {
+          temporary.select();
+          if (!document.execCommand("copy")) throw new Error("Copy command failed");
+        } finally {
+          temporary.remove();
+        }
+      }
       copy.textContent = "Copied";
       window.setTimeout(() => { copy.textContent = "Copy"; }, 1400);
     } catch {
@@ -819,22 +927,25 @@ async function showAuthenticatedUser(user, requestedUsername = "") {
   isApproved = isAdmin || await checkApprovalStatus();
   accountUsernameInput.value = isAdmin ? ADMIN_ID : (user.user_metadata?.username || requestedUsername);
   accountPasswordInput.value = "";
+  renderedSnapshots.clear();
   updateAuthControls();
-  setAccountPanelOpen(false);
   if (isAdmin) {
     setMessage(authStatus, "Admin signed in.");
     setAccountPanelOpen(false);
     await Promise.all([loadPendingUsers(), loadAllUsers()]);
   } else if (isApproved) {
     setMessage(authStatus, "Account approved. You’re signed in.");
+    setAccountPanelOpen(false);
   } else {
     setMessage(authStatus, "Account request received. You can use Paste after the admin approves it.");
   }
   if (isApproved || isAdmin) await loadPastes();
+  if (activeView === "games") await loadGamesView();
 }
 
 authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!requireSupabase(authStatus)) return;
   const username = accountUsernameInput.value.trim().toLowerCase();
   const password = accountPasswordInput.value;
   if (!/^[a-z0-9_]{3,24}$/.test(username)) {
@@ -897,6 +1008,7 @@ authCheckApprovalButton.addEventListener("click", async () => {
 });
 
 authLogoutButton.addEventListener("click", async () => {
+  if (!requireSupabase(authStatus)) return;
   authLogoutButton.disabled = true;
   const { error } = await supabaseClient.auth.signOut();
   if (error) {
@@ -908,19 +1020,25 @@ authLogoutButton.addEventListener("click", async () => {
   isAdmin = false;
   isApproved = false;
   isSignUpMode = false;
+  renderedSnapshots.clear();
   pasteList.replaceChildren();
   setMessage(pasteStatus, "Sign in required");
   setMessage(authStatus, "Signed out. Sign in or request an account.");
   updateAuthControls();
+  if (activeView === "games") await loadGamesView();
   authLogoutButton.disabled = false;
 });
 
 pasteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!currentUserId || (!isApproved && !isAdmin)) return;
+  if (!requireSupabase(pasteFormStatus)) return;
   const title = pasteTitleInput.value.trim();
   const content = pasteInput.value;
-  if (!title || !content.trim()) return;
+  if (!title || title.length > 120 || !content.trim() || content.length > 20000) {
+    setMessage(pasteFormStatus, "Enter a title and paste content within the character limits.", true);
+    return;
+  }
   const submit = pasteForm.querySelector("button[type='submit']");
   submit.disabled = true;
   setMessage(pasteFormStatus, "Sharing...");
@@ -936,11 +1054,24 @@ pasteForm.addEventListener("submit", async (event) => {
 });
 
 // Public sections work without login; Paste keeps the existing approval gate.
-async function refreshPublicSections() {
+async function refreshPublicSections(onlyActive = false) {
+  if (!supabaseClient) return;
+  if (onlyActive) {
+    if (activeView === "projects") await loadProjects();
+    else if (activeView === "ideas") await loadIdeas();
+    else if (activeView === "polls") await loadPolls();
+    return;
+  }
   await Promise.all([loadProjects(), loadIdeas(), loadPolls()]);
 }
 
 async function initializeAuth() {
+  if (!supabaseClient) {
+    updateAuthControls();
+    setMessage(authStatus, "Service unavailable. Check your connection and refresh.", true);
+    setMessage(pasteStatus, "Service unavailable.");
+    return;
+  }
   try {
     const { data, error } = await supabaseClient.auth.getSession();
     if (error) throw error;
@@ -955,7 +1086,11 @@ async function initializeAuth() {
     }
     await showAuthenticatedUser(data.session.user);
   } catch {
-    await supabaseClient.auth.signOut({ scope: "local" });
+    try {
+      await supabaseClient.auth.signOut({ scope: "local" });
+    } catch {
+      // Continue resetting local UI state even if sign-out cannot reach the service.
+    }
     currentUserId = null;
     isAdmin = false;
     isApproved = false;
@@ -977,10 +1112,22 @@ async function loadGamePart(part) {
   if (part === "scoreboard") await loadScoreboard();
 }
 
+function selectGamePart(partName) {
+  document.querySelectorAll("[data-game-part]").forEach((item) => {
+    const selected = item.dataset.gamePart === partName;
+    item.classList.toggle("is-active", selected);
+    item.setAttribute("aria-selected", String(selected));
+  });
+  document.querySelectorAll(".game-part").forEach((part) => {
+    part.hidden = part.id !== `game-${partName}`;
+  });
+}
+
 async function loadChallenges() {
   const status = document.querySelector("#games-status");
-  setMessage(status, "Loading challenges...");
+  if (!requireSupabase(status)) return;
   const list = document.querySelector("#challenge-list");
+  if (!list.childElementCount) setMessage(status, "Loading challenges...");
   const challengeButton = document.querySelector("#challenge-button");
   const authMessage = document.querySelector("#game-auth-message");
   const signedIn = Boolean(currentUserId);
@@ -997,72 +1144,65 @@ async function loadChallenges() {
     if (!list.childElementCount) list.replaceChildren(emptyState("Challenges are temporarily unavailable."));
     return;
   }
-  list.replaceChildren();
-  if (!data.length) {
-    list.append(emptyState("No open challenges yet."));
-  } else {
-    data.forEach((game) => {
-      const card = document.createElement("article");
-      card.className = "challenge-card";
-      const title = document.createElement("h2");
-      title.textContent = `Challenge by ${game.creator_username}`;
-      const meta = document.createElement("p");
-      meta.className = "challenge-meta";
-      meta.textContent = `${formatDate(game.created_at)} · Waiting for X/O opponent`;
-      card.append(title, meta);
+  if (hasChanged("challenges", [currentUserId, data])) {
+    list.replaceChildren();
+    if (!data.length) {
+      list.append(emptyState("No open challenges yet."));
+    } else {
+      data.forEach((game) => {
+        const card = document.createElement("article");
+        card.className = "challenge-card";
+        const title = document.createElement("h2");
+        title.textContent = `Challenge by ${game.creator_username}`;
+        const meta = document.createElement("p");
+        meta.className = "challenge-meta";
+        meta.textContent = `${formatDate(game.created_at)} · Waiting for X/O opponent`;
+        card.append(title, meta);
 
-      if (signedIn) {
-        const actions = document.createElement("div");
-        actions.className = "challenge-actions";
-        if (game.creator_id === currentUserId) {
-          const cancel = document.createElement("button");
-          cancel.className = "button button-quiet";
-          cancel.type = "button";
-          cancel.textContent = "Cancel";
-          cancel.addEventListener("click", async () => {
-            cancel.disabled = true;
-            const { error: cancelError } = await supabaseClient.rpc("cancel_ttt_challenge", { p_game_id: game.id });
-            if (cancelError) {
-              setMessage(status, "Couldn’t cancel that challenge.", true);
-              cancel.disabled = false;
-              return;
-            }
-            await loadChallenges();
-          });
-          actions.append(cancel);
-        } else {
-          const accept = document.createElement("button");
-          accept.className = "button button-primary";
-          accept.type = "button";
-          accept.textContent = "Accept";
-          accept.addEventListener("click", async () => {
-            accept.disabled = true;
-            const { error: acceptError } = await supabaseClient.rpc("accept_ttt_challenge", { p_game_id: game.id });
-            if (acceptError) {
-              setMessage(status, "Couldn’t accept that challenge.", true);
-              accept.disabled = false;
-              return;
-            }
-            activeGameId = game.id;
-            manuallySelectedGameId = game.id;
-            await loadChallenges();
-            await loadMyGames();
-            showView("games");
-            document.querySelectorAll("[data-game-part]").forEach((item) => {
-              const selected = item.dataset.gamePart === "my-game";
-              item.classList.toggle("is-active", selected);
-              item.setAttribute("aria-selected", String(selected));
+        if (signedIn) {
+          const actions = document.createElement("div");
+          actions.className = "challenge-actions";
+          if (game.creator_id === currentUserId) {
+            const cancel = document.createElement("button");
+            cancel.className = "button button-quiet";
+            cancel.type = "button";
+            cancel.textContent = "Cancel";
+            cancel.addEventListener("click", async () => {
+              cancel.disabled = true;
+              const { error: cancelError } = await supabaseClient.rpc("cancel_ttt_challenge", { p_game_id: game.id });
+              if (cancelError) {
+                setMessage(status, "Couldn’t cancel that challenge.", true);
+                cancel.disabled = false;
+                return;
+              }
+              await Promise.all([loadChallenges(), loadMyGames()]);
             });
-            document.querySelectorAll(".game-part").forEach((part) => {
-              part.hidden = part.id !== "game-my-game";
+            actions.append(cancel);
+          } else {
+            const accept = document.createElement("button");
+            accept.className = "button button-primary";
+            accept.type = "button";
+            accept.textContent = "Accept";
+            accept.addEventListener("click", async () => {
+              accept.disabled = true;
+              const { error: acceptError } = await supabaseClient.rpc("accept_ttt_challenge", { p_game_id: game.id });
+              if (acceptError) {
+                setMessage(status, "Couldn’t accept that challenge.", true);
+                accept.disabled = false;
+                return;
+              }
+              activeGameId = game.id;
+              manuallySelectedGameId = game.id;
+              await Promise.all([loadChallenges(), loadMyGames()]);
+              selectGamePart("my-game");
             });
-          });
-          actions.append(accept);
+            actions.append(accept);
+          }
+          card.append(actions);
         }
-        card.append(actions);
-      }
-      list.append(card);
-    });
+        list.append(card);
+      });
+    }
   }
   setMessage(status, `${data.length} open challenge${data.length === 1 ? "" : "s"}`);
 }
@@ -1070,15 +1210,21 @@ async function loadChallenges() {
 async function createChallenge() {
   if (!currentUserId) return;
   const status = document.querySelector("#games-status");
+  if (!requireSupabase(status)) return;
+  const button = document.querySelector("#challenge-button");
+  button.disabled = true;
   setMessage(status, "Creating challenge...");
   const { data, error } = await supabaseClient.rpc("create_ttt_challenge");
+  button.disabled = false;
   if (error) {
     setMessage(status, "Couldn’t create the challenge.", true);
     return;
   }
-  await loadChallenges();
-  await loadMyGames();
-  if (data) activeGameId = data;
+  if (data) {
+    activeGameId = data;
+    manuallySelectedGameId = data;
+  }
+  await Promise.all([loadChallenges(), loadMyGames()]);
   setMessage(status, "Challenge created. Waiting for an opponent.");
 }
 
@@ -1118,7 +1264,18 @@ async function loadMyGames() {
     const meta = document.createElement("p");
     meta.className = "active-game-meta";
     meta.textContent = `${game.status} · ${game.status === "active" ? `${game.turn}'s turn` : game.result ? `Result: ${game.result}` : ""}`;
-    card.append(title, meta);
+    const actions = document.createElement("div");
+    actions.className = "active-game-actions";
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "button button-danger";
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete game";
+    deleteButton.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await deleteGame(game, deleteButton);
+    });
+    actions.append(deleteButton);
+    card.append(title, meta, actions);
     card.addEventListener("click", () => {
       activeGameId = game.id;
       manuallySelectedGameId = game.id;
@@ -1143,23 +1300,34 @@ async function loadMyGames() {
     && game.status === "active"
     && knownGameStatuses.get(game.id) === "open"
   );
+  knownGameStatuses = new Map(relevant.map((game) => [game.id, game.status]));
   creatorTransitions.forEach((game) => {
     if (manuallySelectedGameId && manuallySelectedGameId !== game.id) return;
     activeGameId = game.id;
     manuallySelectedGameId = game.id;
     setMessage(document.querySelector("#games-status"), `${game.opponent_username || "Player"} accepted your challenge!`);
-    showView("games");
-    document.querySelectorAll("[data-game-part]").forEach((item) => {
-      const selected = item.dataset.gamePart === "my-game";
-      item.classList.toggle("is-active", selected);
-      item.setAttribute("aria-selected", String(selected));
-    });
-    document.querySelectorAll(".game-part").forEach((part) => {
-      part.hidden = part.id !== "game-my-game";
-    });
+    selectGamePart("my-game");
+    renderGame(game);
   });
+}
 
-  knownGameStatuses = new Map(relevant.map((game) => [game.id, game.status]));
+async function deleteGame(game, button) {
+  const opponent = game.opponent_username || "the waiting opponent";
+  if (!confirm(`Delete this game with ${opponent} for both players? This also removes it from the scoreboard.`)) return;
+
+  button.disabled = true;
+  const { error } = await supabaseClient.rpc("delete_ttt_game", { p_game_id: game.id });
+  if (error) {
+    setMessage(document.querySelector("#games-status"), error.message || "Couldn’t delete the game.", true);
+    button.disabled = false;
+    return;
+  }
+
+  if (activeGameId === game.id) activeGameId = null;
+  if (manuallySelectedGameId === game.id) manuallySelectedGameId = null;
+  knownGameStatuses.delete(game.id);
+  setMessage(document.querySelector("#games-status"), "Game deleted for both players.");
+  await Promise.all([loadMyGames(), loadChallenges(), loadScoreboard()]);
 }
 
 function renderGame(game) {
@@ -1171,6 +1339,18 @@ function renderGame(game) {
   const turn = document.querySelector("#ttt-turn");
   const result = document.querySelector("#ttt-result");
   const boardElement = document.querySelector("#ttt-board");
+  const renderedState = JSON.stringify([
+    game.id,
+    game.board,
+    game.turn,
+    game.status,
+    game.winner_id,
+    game.result,
+    currentUserId
+  ]);
+  if (boardElement.dataset.renderedState === renderedState) return;
+  boardElement.dataset.renderedState = renderedState;
+
   title.textContent = `${game.creator_username} vs ${game.opponent_username || "waiting"}`;
   statusLabel.textContent = game.status === "finished" ? "Finished" : game.status === "open" ? "Challenge open" : "Match active";
 
@@ -1182,13 +1362,13 @@ function renderGame(game) {
   turn.textContent = game.status === "active" ? (myTurn ? "Your turn" : `Waiting for ${game.turn}`) : "";
 
   if (game.status === "finished") {
-    if (game.result === "draw") result.textContent = "Draw";
-    else if (game.winner_id === currentUserId) result.textContent = "You won";
-    else result.textContent = "You lost";
+    if (game.result === "draw") setMessage(result, "Draw");
+    else if (game.winner_id === currentUserId) setMessage(result, "You won");
+    else setMessage(result, "You lost");
   } else if (game.status === "open") {
-    result.textContent = "Waiting for an opponent";
+    setMessage(result, "Waiting for an opponent");
   } else {
-    result.textContent = "";
+    setMessage(result, "");
   }
 
   boardElement.replaceChildren();
@@ -1218,20 +1398,25 @@ async function playMove(gameId, cellIndex) {
   if (freshError) {
     console.error("Couldn’t reload game before move", freshError);
     setMessage(status, freshError.message || "Couldn’t reload the game.", true);
+    setMessage(document.querySelector("#ttt-result"), freshError.message || "Couldn’t reload the game.", true);
     return;
   }
 
   const myMark = freshGame.creator_id === currentUserId ? "X" : freshGame.opponent_id === currentUserId ? "O" : null;
   if (freshGame.status !== "active" || freshGame.turn !== myMark || freshGame.board[cellIndex] !== "-") {
     renderGame(freshGame);
-    setMessage(status, "That move is no longer available.", true);
+    const message = "That move is no longer available. The board has been refreshed.";
+    setMessage(status, message, true);
+    setMessage(document.querySelector("#ttt-result"), message, true);
     return;
   }
 
+  setMessage(document.querySelector("#ttt-result"), "", false);
   const { error } = await supabaseClient.rpc("play_ttt_move", { p_game_id: gameId, p_cell: cellIndex });
   if (error) {
     console.error("Tic-Tac-Toe move failed", error);
     setMessage(status, error.message || "Couldn’t make that move.", true);
+    setMessage(document.querySelector("#ttt-result"), error.message || "Couldn’t make that move.", true);
     await loadMyGames();
     return;
   }
@@ -1244,7 +1429,9 @@ async function playMove(gameId, cellIndex) {
 
   if (updateError) {
     console.error("Couldn’t reload updated game", updateError);
-    setMessage(status, updateError.message || "Move saved, but the board couldn’t refresh.", true);
+    const message = updateError.message || "Move saved, but the board couldn’t refresh.";
+    setMessage(status, message, true);
+    setMessage(document.querySelector("#ttt-result"), message, true);
   } else {
     activeGameId = gameId;
     manuallySelectedGameId = gameId;
@@ -1255,70 +1442,74 @@ async function playMove(gameId, cellIndex) {
 }
 
 async function loadScoreboard() {
-  setMessage(document.querySelector("#scoreboard-status"), "Loading scoreboard...");
+  const scoreboardStatus = document.querySelector("#scoreboard-status");
+  if (!requireSupabase(scoreboardStatus)) return;
+  const body = document.querySelector("#scoreboard-body");
+  if (!body.childElementCount) setMessage(scoreboardStatus, "Loading scoreboard...");
   const { data, error } = await supabaseClient
     .from("ttt_scoreboard")
     .select("username, wins, losses, draws, games, win_rate")
     .order("wins", { ascending: false });
   if (error) {
-    setMessage(document.querySelector("#scoreboard-status"), "Couldn’t load the scoreboard.", true);
+    setMessage(scoreboardStatus, "Couldn’t load the scoreboard.", true);
     return;
   }
   const ranked = [...data].sort((a, b) => b.wins - a.wins || b.win_rate - a.win_rate);
-  const body = document.querySelector("#scoreboard-body");
-  body.replaceChildren();
-  ranked.forEach((row, index) => {
-    const tr = document.createElement("tr");
-    [index + 1, row.username, row.wins, row.losses, row.draws, row.games, `${Number(row.win_rate).toFixed(1)}%`].forEach((value) => {
-      const td = document.createElement("td");
-      td.textContent = String(value);
-      tr.append(td);
+  if (hasChanged("scoreboard", ranked)) {
+    body.replaceChildren();
+    ranked.forEach((row, index) => {
+      const tr = document.createElement("tr");
+      [index + 1, row.username, row.wins, row.losses, row.draws, row.games, `${Number(row.win_rate).toFixed(1)}%`].forEach((value) => {
+        const td = document.createElement("td");
+        td.textContent = String(value);
+        tr.append(td);
+      });
+      body.append(tr);
     });
-    body.append(tr);
-  });
-  setMessage(document.querySelector("#scoreboard-status"), `${ranked.length} player${ranked.length === 1 ? "" : "s"}`);
+  }
+  setMessage(scoreboardStatus, `${ranked.length} player${ranked.length === 1 ? "" : "s"}`);
 }
 
 async function loadGamesView() {
-  await loadChallenges();
-  await loadMyGames();
-  await loadScoreboard();
+  await Promise.all([loadChallenges(), loadMyGames(), loadScoreboard()]);
 }
 
 async function refreshActiveGame() {
-  if (activeView !== "games") return;
-  await loadChallenges();
-  await loadMyGames();
+  if (document.hidden || activeView !== "games") return;
+  await Promise.all([loadChallenges(), loadMyGames()]);
 }
 
 async function refreshScoreboard() {
-  if (activeView !== "games") return;
+  if (document.hidden || activeView !== "games") return;
   await loadScoreboard();
 }
 
 // Attach Games sub-tabs and refresh active games every 3 seconds / scoreboard every 10 seconds.
 const challengeButton = document.querySelector("#challenge-button");
 challengeButton.addEventListener("click", createChallenge);
-document.querySelectorAll("[data-game-part]").forEach((tab) => {
+const gameSubtabs = [...document.querySelectorAll("[data-game-part]")];
+gameSubtabs.forEach((tab, index) => {
   tab.addEventListener("click", () => {
-    document.querySelectorAll("[data-game-part]").forEach((item) => {
-      const selected = item === tab;
-      item.classList.toggle("is-active", selected);
-      item.setAttribute("aria-selected", String(selected));
-    });
-    document.querySelectorAll(".game-part").forEach((part) => {
-      part.hidden = part.id !== `game-${tab.dataset.gamePart}`;
-    });
+    selectGamePart(tab.dataset.gamePart);
     loadGamePart(tab.dataset.gamePart);
+  });
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const next = gameSubtabs[(index + (event.key === "ArrowRight" ? 1 : -1) + gameSubtabs.length) % gameSubtabs.length];
+    next.focus();
+    selectGamePart(next.dataset.gamePart);
+    loadGamePart(next.dataset.gamePart);
   });
 });
 
 async function initializeHub() {
-  await refreshPublicSections();
+  await refreshPublicSections(false);
   await initializeAuth();
   refreshTimer = window.setInterval(() => {
-    refreshPublicSections();
-    if (isApproved || isAdmin) loadPastes();
+    if (document.hidden) return;
+    refreshPublicSections(true);
+    if (activeView === "paste" && (isApproved || isAdmin)) loadPastes();
   }, 10000);
 
   gameRefreshTimer = window.setInterval(refreshActiveGame, 3000);

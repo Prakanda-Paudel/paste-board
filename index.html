@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3f7f4">
+  <meta name="theme-color" content="#f6f7f4">
   <meta name="description" content="Projects, ideas and fun, all in one place.">
   <title>Hub | Projects, ideas and fun</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -16,16 +16,36 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="wordmark" href="#home" aria-label="Hub home" data-home-link>
-        <span class="wordmark-symbol" aria-hidden="true">H</span>
+        <span class="wordmark-symbol" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6.5 5.5v13M17.5 5.5v13M6.5 12h11"></path></svg>
+        </span>
         <span>Hub</span>
       </a>
       <nav class="primary-nav" aria-label="Main navigation" role="tablist">
-        <button class="nav-tab is-active" id="tab-home" type="button" role="tab" aria-selected="true" data-view="home">Home</button>
-        <button class="nav-tab" id="tab-projects" type="button" role="tab" aria-selected="false" data-view="projects">Projects</button>
-        <button class="nav-tab" id="tab-ideas" type="button" role="tab" aria-selected="false" data-view="ideas">Ideas</button>
-        <button class="nav-tab" id="tab-polls" type="button" role="tab" aria-selected="false" data-view="polls">Polls</button>
-        <button class="nav-tab" id="tab-paste" type="button" role="tab" aria-selected="false" data-view="paste">Paste</button>
-        <button class="nav-tab" id="tab-games" type="button" role="tab" aria-selected="false" data-view="games">Games</button>
+        <button class="nav-tab is-active" id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="view-home" data-view="home">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path></svg>
+          <span>Home</span>
+        </button>
+        <button class="nav-tab" id="tab-projects" type="button" role="tab" aria-selected="false" aria-controls="view-projects" data-view="projects">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.8"></rect><rect x="13" y="3" width="8" height="8" rx="1.8"></rect><rect x="3" y="13" width="8" height="8" rx="1.8"></rect><path d="M13 17h8M17 13v8"></path></svg>
+          <span>Projects</span>
+        </button>
+        <button class="nav-tab" id="tab-ideas" type="button" role="tab" aria-selected="false" aria-controls="view-ideas" data-view="ideas">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3Z"></path></svg>
+          <span>Ideas</span>
+        </button>
+        <button class="nav-tab" id="tab-polls" type="button" role="tab" aria-selected="false" aria-controls="view-polls" data-view="polls">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"></path><rect x="5" y="10" width="3.5" height="6" rx="1"></rect><rect x="10.25" y="5" width="3.5" height="11" rx="1"></rect><rect x="15.5" y="8" width="3.5" height="8" rx="1"></rect></svg>
+          <span>Polls</span>
+        </button>
+        <button class="nav-tab" id="tab-paste" type="button" role="tab" aria-selected="false" aria-controls="view-paste" data-view="paste">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10 4.5 13.5 8 17M16 10l3.5 3.5L16 17M13.5 8l-3 11"></path><rect x="3" y="4" width="18" height="16" rx="2.5"></rect></svg>
+          <span>Paste</span>
+        </button>
+        <button class="nav-tab" id="tab-games" type="button" role="tab" aria-selected="false" aria-controls="view-games" data-view="games">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"></path></svg>
+          <span>Games</span>
+        </button>
       </nav>
       <div class="topbar-actions">
         <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch theme">
@@ -39,10 +59,14 @@
 
     <section class="account-panel" id="account-panel" aria-label="Account access" hidden>
       <form class="account-form" id="auth-form">
-        <label for="account-username">Username</label>
-        <label for="account-password">Password</label>
-        <input id="account-username" name="username" type="text" maxlength="24" autocomplete="username" required>
-        <input id="account-password" name="password" type="password" autocomplete="current-password" required>
+        <div class="field-group">
+          <label for="account-username">Username</label>
+          <input id="account-username" name="username" type="text" maxlength="24" autocomplete="username" required>
+        </div>
+        <div class="field-group">
+          <label for="account-password">Password</label>
+          <input id="account-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
         <div class="account-actions">
           <button class="button button-primary" id="auth-submit" type="submit">Log in</button>
           <button class="button button-quiet" id="auth-mode-toggle" type="button">Request an account</button>
@@ -72,22 +96,107 @@
             <h1>Welcome to <span>Hub.</span></h1>
             <p class="hero-tagline">Projects, ideas and fun, all in one place.</p>
             <p class="hero-description">A home for what we’re making, thinking about, and deciding together.</p>
+            <div class="hero-cta-row">
+              <button class="hero-cta-primary" type="button" data-go-view="projects">Browse projects</button>
+              <button class="hero-cta-secondary" type="button" data-go-view="games">Play Tic-Tac-Toe</button>
+            </div>
           </div>
-          <div class="hero-stamp" aria-hidden="true"><span>H</span><small>community<br>board</small></div>
+          <div class="hero-visual" aria-hidden="true">
+            <svg class="hero-graphic" viewBox="0 0 320 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <radialGradient id="hub-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#d7e9a1" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#d7e9a1" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <circle cx="160" cy="130" r="118" fill="url(#hub-glow)"/>
+              <circle cx="160" cy="130" r="102" stroke="rgba(255,255,255,0.16)" stroke-width="1.2" stroke-dasharray="4 6"/>
+              <circle cx="160" cy="130" r="68" stroke="rgba(215,233,161,0.28)" stroke-width="1.2"/>
+              <path d="M160 130 72 64M160 130 250 58M160 130 260 144M160 130 226 214M160 130 76 196" stroke="rgba(255,255,255,0.25)" stroke-width="1.5" stroke-linecap="round"/>
+
+              <g class="hero-node">
+                <rect x="44" y="38" width="56" height="44" rx="11" fill="rgba(16,45,36,0.78)" stroke="rgba(255,255,255,0.22)"/>
+                <rect x="55" y="49" width="14" height="10" rx="2.5" fill="#d7e9a1"/>
+                <path d="M74 52h15M55 67h34" stroke="rgba(255,255,255,0.75)" stroke-width="2.2" stroke-linecap="round"/>
+              </g>
+
+              <g class="hero-node">
+                <rect x="224" y="32" width="54" height="44" rx="11" fill="rgba(16,45,36,0.78)" stroke="rgba(255,255,255,0.22)"/>
+                <circle cx="251" cy="51" r="8" stroke="#d7e9a1" stroke-width="2.2"/>
+                <path d="M247 64h8" stroke="rgba(255,255,255,0.8)" stroke-width="2.2" stroke-linecap="round"/>
+              </g>
+
+              <g class="hero-node">
+                <rect x="236" y="120" width="54" height="46" rx="11" fill="rgba(16,45,36,0.78)" stroke="rgba(255,255,255,0.22)"/>
+                <rect x="247" y="144" width="7" height="12" rx="2" fill="rgba(255,255,255,0.65)"/>
+                <rect x="259" y="133" width="7" height="23" rx="2" fill="#d7e9a1"/>
+                <rect x="271" y="138" width="7" height="18" rx="2" fill="rgba(255,255,255,0.85)"/>
+              </g>
+
+              <g class="hero-node">
+                <rect x="200" y="192" width="56" height="44" rx="11" fill="rgba(16,45,36,0.78)" stroke="rgba(255,255,255,0.22)"/>
+                <path d="M218 208v14M236 208v14M212 214h30" stroke="#d7e9a1" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="227" cy="214" r="2.2" fill="#ffffff"/>
+              </g>
+
+              <g class="hero-node">
+                <rect x="46" y="174" width="58" height="44" rx="11" fill="rgba(16,45,36,0.78)" stroke="rgba(255,255,255,0.22)"/>
+                <path d="M63 191l-5 5 5 5M87 191l5 5-5 5M77 188l-4 16" stroke="#d7e9a1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+
+              <circle cx="160" cy="130" r="38" fill="#dce9a7" stroke="rgba(255,255,255,0.28)" stroke-width="6"/>
+              <path d="M149 116v28M171 116v28M149 130h22" stroke="#183228" stroke-width="5.5" stroke-linecap="round"/>
+            </svg>
+          </div>
         </div>
         <div class="section-heading quick-heading"><div><p class="eyebrow">Find your way</p><h2>Explore Hub</h2></div></div>
         <div class="quick-grid">
-          <button class="quick-link quick-projects" type="button" data-go-view="projects"><span class="quick-number">01</span><span><strong>Projects</strong><small>What we’re building</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
-          <button class="quick-link quick-ideas" type="button" data-go-view="ideas"><span class="quick-number">02</span><span><strong>Ideas</strong><small>What’s on our minds</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
-          <button class="quick-link quick-polls" type="button" data-go-view="polls"><span class="quick-number">03</span><span><strong>Polls</strong><small>Make a call together</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
-          <button class="quick-link quick-paste" type="button" data-go-view="paste"><span class="quick-number">04</span><span><strong>Paste</strong><small>Share text and code</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
-          <button class="quick-link quick-games" type="button" data-go-view="games"><span class="quick-number">05</span><span><strong>Games</strong><small>Tic-Tac-Toe together</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
+          <button class="quick-link quick-projects" type="button" data-go-view="projects">
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.8"></rect><rect x="13" y="3" width="8" height="8" rx="1.8"></rect><rect x="3" y="13" width="8" height="8" rx="1.8"></rect><path d="M13 17h8M17 13v8"></path></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">01 · Build</span><strong>Projects</strong><small>What we’re building</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="quick-link quick-ideas" type="button" data-go-view="ideas">
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3Z"></path></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">02 · Think</span><strong>Ideas</strong><small>What’s on our minds</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="quick-link quick-polls" type="button" data-go-view="polls">
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"></path><rect x="5" y="10" width="3.5" height="6" rx="1"></rect><rect x="10.25" y="5" width="3.5" height="11" rx="1"></rect><rect x="15.5" y="8" width="3.5" height="8" rx="1"></rect></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">03 · Vote</span><strong>Polls</strong><small>Make a call together</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="quick-link quick-paste" type="button" data-go-view="paste">
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10 4.5 13.5 8 17M16 10l3.5 3.5L16 17M13.5 8l-3 11"></path><rect x="3" y="4" width="18" height="16" rx="2.5"></rect></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">04 · Share</span><strong>Paste</strong><small>Share text and code</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="quick-link quick-games" type="button" data-go-view="games">
+            <span class="quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"></path></svg>
+            </span>
+            <span class="quick-copy"><span class="quick-number">05 · Play</span><strong>Games</strong><small>Tic-Tac-Toe together</small></span>
+            <span class="quick-arrow" aria-hidden="true">↗</span>
+          </button>
         </div>
       </section>
 
       <section class="view" id="view-projects" role="tabpanel" aria-labelledby="tab-projects" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">Make it happen</p><h1>Projects</h1><p class="section-description">A living list of things we want to make.</p></div>
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.8"></rect><rect x="13" y="3" width="8" height="8" rx="1.8"></rect><rect x="3" y="13" width="8" height="8" rx="1.8"></rect><path d="M13 17h8M17 13v8"></path></svg>
+            </span>
+            <div><p class="eyebrow">Make it happen</p><h1>Projects</h1><p class="section-description">A living list of things we want to make.</p></div>
+          </div>
           <p class="section-status" id="projects-status" role="status" aria-live="polite"></p>
         </div>
         <details class="form-disclosure">
@@ -111,7 +220,12 @@
 
       <section class="view" id="view-ideas" role="tabpanel" aria-labelledby="tab-ideas" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">Plant a seed</p><h1>Ideas</h1><p class="section-description">Small thoughts can turn into great plans.</p></div>
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3Z"></path></svg>
+            </span>
+            <div><p class="eyebrow">Plant a seed</p><h1>Ideas</h1><p class="section-description">Small thoughts can turn into great plans.</p></div>
+          </div>
           <p class="section-status" id="ideas-status" role="status" aria-live="polite"></p>
         </div>
         <form id="idea-form" class="idea-form">
@@ -125,7 +239,12 @@
 
       <section class="view" id="view-polls" role="tabpanel" aria-labelledby="tab-polls" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">Choose together</p><h1>Polls</h1><p class="section-description">Make a poll, cast a vote, see where we land.</p></div>
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"></path><rect x="5" y="10" width="3.5" height="6" rx="1"></rect><rect x="10.25" y="5" width="3.5" height="11" rx="1"></rect><rect x="15.5" y="8" width="3.5" height="8" rx="1"></rect></svg>
+            </span>
+            <div><p class="eyebrow">Choose together</p><h1>Polls</h1><p class="section-description">Make a poll, cast a vote, see where we land.</p></div>
+          </div>
           <p class="section-status" id="polls-status" role="status" aria-live="polite"></p>
         </div>
         <details class="form-disclosure poll-disclosure">
@@ -143,11 +262,22 @@
 
       <section class="view" id="view-paste" role="tabpanel" aria-labelledby="tab-paste" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">Quick share</p><h1>Paste</h1><p class="section-description">Text and code, shared with approved Hub members.</p></div>
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10 4.5 13.5 8 17M16 10l3.5 3.5L16 17M13.5 8l-3 11"></path><rect x="3" y="4" width="18" height="16" rx="2.5"></rect></svg>
+            </span>
+            <div><p class="eyebrow">Quick share</p><h1>Paste</h1><p class="section-description">Text and code, shared with approved Hub members.</p></div>
+          </div>
           <p class="section-status" id="paste-status" role="status" aria-live="polite"></p>
         </div>
         <div class="locked-message" id="paste-locked">
-          <p>Sign in with an approved account to view and share pastes.</p>
+          <span class="locked-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path><circle cx="12" cy="16" r="1"></circle></svg>
+          </span>
+          <div>
+            <strong>Members-only area</strong>
+            <p>Sign in with an approved account to view and share pastes.</p>
+          </div>
           <button class="button button-quiet" type="button" data-open-account>Open account</button>
         </div>
         <div id="paste-content-area" hidden>
@@ -163,24 +293,35 @@
 
       <section class="view" id="view-games" role="tabpanel" aria-labelledby="tab-games" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">Play together</p><h1>Games</h1><p class="section-description">Tic-Tac-Toe challenges, live matches and Hub rankings.</p></div>
+          <div class="section-title-group">
+            <span class="section-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"></path></svg>
+            </span>
+            <div><p class="eyebrow">Play together</p><h1>Games</h1><p class="section-description">Tic-Tac-Toe challenges, live matches and Hub rankings.</p></div>
+          </div>
           <p class="section-status" id="games-status" role="status" aria-live="polite"></p>
         </div>
         <div class="game-subtabs" role="tablist" aria-label="Game sections">
-          <button class="game-subtab is-active" type="button" role="tab" aria-selected="true" data-game-part="challenges">Challenges</button>
-          <button class="game-subtab" type="button" role="tab" aria-selected="false" data-game-part="my-game">My game</button>
-          <button class="game-subtab" type="button" role="tab" aria-selected="false" data-game-part="scoreboard">Scoreboard</button>
+          <button class="game-subtab is-active" id="game-tab-challenges" type="button" role="tab" aria-selected="true" aria-controls="game-challenges" data-game-part="challenges">Challenges</button>
+          <button class="game-subtab" id="game-tab-my-game" type="button" role="tab" aria-selected="false" aria-controls="game-my-game" data-game-part="my-game">My game</button>
+          <button class="game-subtab" id="game-tab-scoreboard" type="button" role="tab" aria-selected="false" aria-controls="game-scoreboard" data-game-part="scoreboard">Scoreboard</button>
         </div>
-        <section class="game-part" id="game-challenges" role="tabpanel">
+        <section class="game-part" id="game-challenges" role="tabpanel" aria-labelledby="game-tab-challenges">
           <div class="game-action-row">
             <p id="game-auth-message" class="status-message">Sign in to create or accept a challenge.</p>
             <button class="button button-primary" id="challenge-button" type="button" hidden>Challenge someone</button>
           </div>
           <div class="challenge-list" id="challenge-list" aria-live="polite"></div>
         </section>
-        <section class="game-part" id="game-my-game" role="tabpanel" hidden>
+        <section class="game-part" id="game-my-game" role="tabpanel" aria-labelledby="game-tab-my-game" hidden>
           <div class="locked-message" id="game-login-required">
-            <p>Log in to play Tic-Tac-Toe.</p>
+            <span class="locked-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"></path></svg>
+            </span>
+            <div>
+              <strong>Sign in to play</strong>
+              <p>Log in to play Tic-Tac-Toe.</p>
+            </div>
             <button class="button button-quiet" type="button" data-open-account>Open account</button>
           </div>
           <div id="my-game-content" hidden>
@@ -195,14 +336,21 @@
             </section>
           </div>
         </section>
-        <section class="game-part" id="game-scoreboard" role="tabpanel" hidden>
+        <section class="game-part" id="game-scoreboard" role="tabpanel" aria-labelledby="game-tab-scoreboard" hidden>
           <p class="status-message" id="scoreboard-status" role="status" aria-live="polite">Loading scoreboard...</p>
           <div class="scoreboard-wrap"><table class="scoreboard"><thead><tr><th>Rank</th><th>Username</th><th>Wins</th><th>Losses</th><th>Draws</th><th>Played</th><th>Win rate</th></tr></thead><tbody id="scoreboard-body"></tbody></table></div>
         </section>
       </section>
     </main>
 
-    <footer class="site-footer"><span class="footer-mark">H</span><span>Hub</span><span class="footer-tagline">Projects, ideas and fun, all in one place.</span><span class="footer-credit">Made with care by <strong>Prakanda Paudel</strong></span></footer>
+    <footer class="site-footer">
+      <span class="footer-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6.5 5.5v13M17.5 5.5v13M6.5 12h11"></path></svg>
+      </span>
+      <span>Hub</span>
+      <span class="footer-tagline">Projects, ideas and fun, all in one place.</span>
+      <span class="footer-credit">Made with care by <strong>Prakanda Paudel</strong></span>
+    </footer>
   </div>
 </body>
 </html>
